@@ -1,0 +1,26 @@
+{
+  "id": "level-03",
+  "name": "Watch the Tray",
+  "subtitle": "Four fruits compete for 7 tray slots — avoid grabbing random pairs.",
+  "rows": 4,
+  "cols": 5,
+  "traySize": 7,
+  "crates": [
+    { "row": 0, "col": 1, "fruit": "avocado", "dir": "up" },
+    { "row": 0, "col": 3, "fruit": "grapes", "dir": "up" },
+    { "row": 1, "col": 0, "fruit": "banana", "dir": "left" },
+    { "row": 2, "col": 0, "fruit": "strawberry", "dir": "left" },
+    { "row": 1, "col": 4, "fruit": "grapes", "dir": "right" },
+    { "row": 2, "col": 4, "fruit": "avocado", "dir": "right" },
+    { "row": 3, "col": 1, "fruit": "banana", "dir": "down" },
+    { "row": 3, "col": 3, "fruit": "strawberry", "dir": "down" },
+
+    { "row": 1, "col": 1, "fruit": "strawberry", "dir": "up" },
+    { "row": 1, "col": 2, "fruit": "avocado", "dir": "left" },
+    { "row": 1, "col": 3, "fruit": "strawberry", "dir": "up" },
+    { "row": 2, "col": 1, "fruit": "grapes", "dir": "left" },
+    { "row": 2, "col": 2, "fruit": "strawberry", "dir": "down" },
+    { "row": 2, "col": 3, "fruit": "banana", "dir": "right" },
+    { "row": 3, "col": 2, "fruit": "strawberry", "dir": "down" }
+  ]
+}

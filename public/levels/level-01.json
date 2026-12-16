@@ -1,0 +1,16 @@
+{
+  "id": "level-01",
+  "name": "First Box",
+  "subtitle": "Tap clear fruit crates to fill the 7-slot tray and pack 3-of-a-kind!",
+  "rows": 3,
+  "cols": 4,
+  "traySize": 7,
+  "crates": [
+    { "row": 0, "col": 1, "fruit": "strawberry", "dir": "up" },
+    { "row": 1, "col": 0, "fruit": "strawberry", "dir": "left" },
+    { "row": 1, "col": 3, "fruit": "strawberry", "dir": "right" },
+    { "row": 2, "col": 1, "fruit": "banana", "dir": "down" },
+    { "row": 2, "col": 2, "fruit": "banana", "dir": "down" },
+    { "row": 1, "col": 2, "fruit": "banana", "dir": "up" }
+  ]
+}

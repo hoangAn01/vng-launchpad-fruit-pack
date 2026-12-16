@@ -1,0 +1,48 @@
+{
+  "id": "level-05",
+  "name": "The Greedy Trap",
+  "subtitle": "Exposed pairs tempt your 7-slot tray — plan 3 steps ahead to break the lock.",
+  "rows": 5,
+  "cols": 5,
+  "traySize": 7,
+  "blockers": [
+    { "row": 1, "col": 1 },
+    { "row": 3, "col": 3 }
+  ],
+  "chutes": [
+    {
+      "row": 2,
+      "col": 0,
+      "dir": "right",
+      "queue": ["orange", "strawberry", "strawberry"]
+    },
+    {
+      "row": 4,
+      "col": 2,
+      "dir": "up",
+      "queue": ["grapes", "avocado", "orange"]
+    }
+  ],
+  "crates": [
+    { "row": 2, "col": 1, "fruit": "avocado", "dir": "right" },
+    { "row": 3, "col": 2, "fruit": "strawberry", "dir": "up" },
+
+    { "row": 0, "col": 0, "fruit": "banana", "dir": "up" },
+    { "row": 0, "col": 1, "fruit": "grapes", "dir": "left" },
+    { "row": 0, "col": 3, "fruit": "orange", "dir": "right" },
+    { "row": 0, "col": 4, "fruit": "avocado", "dir": "up" },
+
+    { "row": 1, "col": 0, "fruit": "orange", "dir": "up" },
+    { "row": 1, "col": 3, "fruit": "banana", "dir": "up" },
+    { "row": 1, "col": 4, "fruit": "strawberry", "dir": "right" },
+
+    { "row": 2, "col": 2, "fruit": "banana", "dir": "up" },
+    { "row": 2, "col": 3, "fruit": "strawberry", "dir": "up" },
+
+    { "row": 3, "col": 0, "fruit": "orange", "dir": "down" },
+    { "row": 3, "col": 1, "fruit": "grapes", "dir": "left" },
+    { "row": 3, "col": 4, "fruit": "orange", "dir": "right" },
+
+    { "row": 4, "col": 1, "fruit": "strawberry", "dir": "down" }
+  ]
+}

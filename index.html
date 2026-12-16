@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Fruit Pack Match — 3D Puzzle Prototype</title>
+  </head>
+  <body>
+    <div id="app">
+      <div id="canvas-mount" aria-label="Fruit Pack Match 3D board"></div>
+
+      <!-- Top HUD -->
+      <header class="hud-top">
+        <div class="hud-left">
+          <div class="brand">
+            <span class="brand-dot"></span>
+            <span class="brand-name">Fruit Pack</span>
+          </div>
+          <nav id="level-pills" class="level-pills" aria-label="Level selector"></nav>
+        </div>
+
+        <div class="hud-center">
+          <div class="box-progress-card">
+            <div class="box-progress-row">
+              <span class="box-label" id="level-title">Level 1</span>
+              <span class="box-count" id="box-counter">0 / 2</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="box-progress-fill"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud-right">
+          <button id="btn-restart" class="btn btn-icon" type="button" title="Restart level (R)">
+            Restart
+          </button>
+          <button id="btn-mute" class="btn btn-icon" type="button" title="Toggle sound">
+            Sound On
+          </button>
+          <button id="btn-solver" class="btn btn-accent" type="button" title="Open Solver & Level JSON">
+            Solver / JSON
+          </button>
+        </div>
+      </header>
+
+      <!-- Bottom onboarding hint pill -->
+      <div id="bottom-hint" class="bottom-hint hidden">
+        Tap a clear fruit crate to move it into the 7-slot tray. Match 3 of the same fruit to pack a box!
+      </div>
+
+      <!-- Loading overlay -->
+      <div id="loading-overlay" class="modal-backdrop">
+        <div class="modal-card modal-compact">
+          <h2>Loading Fruit Pack...</h2>
+          <p class="modal-sub">Preparing 3D fruits and sorting line</p>
+        </div>
+      </div>
+
+      <!-- Win / Lose / Deadlock modal -->
+      <div id="end-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+        <div class="modal-card">
+          <div id="modal-badge" class="modal-badge">LEVEL COMPLETE</div>
+          <h2 id="modal-title">All Packed!</h2>
+          <p id="modal-subtitle" class="modal-sub">Every crate shipped cleanly.</p>
+
+          <div class="modal-stats">
+            <div class="stat-pill">
+              <span class="stat-k">Boxes Packed</span>
+              <span class="stat-v" id="stat-boxes">0 / 0</span>
+            </div>
+            <div class="stat-pill">
+              <span class="stat-k">Taps</span>
+              <span class="stat-v" id="stat-taps">0</span>
+            </div>
+            <div class="stat-pill">
+              <span class="stat-k">Peak Tray</span>
+              <span class="stat-v" id="stat-peak">0 / 7</span>
+            </div>
+          </div>
+
+          <div class="modal-actions">
+            <button id="btn-modal-primary" class="btn btn-primary" type="button">Next Level</button>
+            <button id="btn-modal-replay" class="btn btn-secondary" type="button">Replay</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Solver & JSON Inspector Drawer -->
+      <aside id="solver-drawer" class="drawer hidden" aria-label="Solver and Level Inspector">
+        <div class="drawer-header">
+          <div>
+            <h3>Solver &amp; Level Inspector</h3>
+            <p class="drawer-sub">Live validation, DFS solver &amp; custom JSON</p>
+          </div>
+          <button id="btn-close-drawer" class="btn btn-icon" type="button">Close</button>
+        </div>
+
+        <div id="solver-validation" class="validation-banner valid">Valid level</div>
+
+        <div class="metrics-grid">
+          <div class="metric-box">
+            <span class="metric-label">Solvable</span>
+            <strong class="metric-value" id="m-solvable">—</strong>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label">Min Peak Tray</span>
+            <strong class="metric-value" id="m-peak">—</strong>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label">Random Win Rate</span>
+            <strong class="metric-value" id="m-winrate">—</strong>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label">States / Time</span>
+            <strong class="metric-value" id="m-states">—</strong>
+          </div>
+        </div>
+
+        <div class="drawer-actions">
+          <button id="btn-hint" class="btn btn-primary" type="button">Highlight Safe Move</button>
+          <button id="btn-rerun-solver" class="btn btn-secondary" type="button">Re-run Solver</button>
+        </div>
+
+        <div class="json-section">
+          <div class="json-header">
+            <label for="json-editor">Custom Level JSON</label>
+            <span id="json-status" class="json-status"></span>
+          </div>
+          <textarea id="json-editor" spellcheck="false"></textarea>
+          <div class="drawer-actions">
+            <button id="btn-load-json" class="btn btn-accent" type="button">Load &amp; Test JSON</button>
+            <button id="btn-reset-json" class="btn btn-secondary" type="button">Reset to Original</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
