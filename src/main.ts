@@ -139,7 +139,7 @@ function handleTap(crateId: number): void {
   const result = applyTap(gameState, crateId);
   if (!result.ok) {
     if (result.reason === 'blocked') {
-      scene.animateBlocked(crateId, result.blockerPos);
+      scene.animateBlocked(crateId);
     }
     return;
   }

@@ -11,16 +11,16 @@
 ## Trả lời 4 câu hỏi bắt buộc
 
 ### 1. Bạn chọn game nào, và vì sao?
-Mình chọn **Car Match – Traffic Puzzle** (Grand Games), giữ **100% cơ chế cốt lõi** (lưới giải tỏa theo hướng thẳng + khay chờ tự do 7 ô + tự động ghép 3 + thua khi đầy khay 7 ô mà chưa match-3) và reskin sang chủ đề **đóng gói trái cây (Fruit Pack Match)**:
-- **Chiều sâu chiến lược rõ rệt:** Khác với tap-away đơn thuần, khay chờ 7 ô tạo xung đột lựa chọn liên tục — người chơi không thể bấm bừa mà phải nhìn trước 2–3 bước để tránh trạng thái kẹt `2 + 2 + 2 + 1`.
-- **Trải nghiệm chạm mượt, ít rủi ro kỹ thuật:** Input `tap` raycast xuống mặt lưới `y = 0` phản hồi tức thì trên cả chuột lẫn cảm ứng, tránh được rủi ro kẹt góc/xuyên tường khi kéo polyomino như *Block Out!*.
-- **Dễ phân biệt & phản hồi đã mắt:** Trái cây khác nhau cả màu sắc lẫn hình dáng (dâu, chuối, nho, bơ, cam…), và mỗi bộ 3 sẽ nhảy vào thùng carton gập nắp có dán nhãn loại quả tương ứng.
+Mình chọn **Car Match – Traffic Puzzle** (Grand Games), giữ **100% cơ chế cốt lõi** (lưới giải tỏa bằng **BFS tìm lối trống ra mép bảng** — không gắn mũi tên cố định — + khay chờ tự do 7 ô + tự động ghép 3 + thua khi đầy khay 7 ô mà chưa match-3) và reskin sang chủ đề **đóng gói trái cây (Fruit Pack Match)**:
+- **Đúng bản chất Car Match, tránh lẫn với Maze Out!:** Người chơi chỉ cần tìm sọt có đường ô trống nối ra viền (thẳng hoặc rẽ 90° qua ô trống) để bấm; sọt bị vây kín bên trong bị làm mờ nhẹ để nhìn rõ lớp ngoài – lớp trong mà không cần mũi tên chỉ hướng.
+- **Chiều sâu chiến lược rõ rệt:** Khay chờ 7 ô tạo xung đột lựa chọn liên tục — người chơi không thể bấm bừa mà phải nhìn trước 2–3 bước để tránh trạng thái kẹt `2 + 2 + 2 + 1`.
+- **Dễ phân biệt & phản hồi đã mắt:** Trái cây khác nhau cả màu sắc lẫn hình dáng (dâu, chuối, nho, bơ, cam…), và khi bấm sọt sẽ **trượt dọc theo đường BFS ngắn nhất ra mép bảng** trước khi bay vào khay và nhảy vào thùng carton gập nắp dán nhãn quả tương ứng.
 
 ### 2. Bạn làm được gì, chưa làm được gì?
 - **Đã làm được:**
-  - Core loop đầy đủ: kiểm tra đường thoát thẳng (raycast 4 hướng), khay chờ 7 ô tự gom nhóm cùng loại, tách biệt logic đồng bộ khỏi animation (bấm nhanh liên tiếp không lỗi race condition / double-tap).
-  - Animation đóng thùng carton 3D (mở hộp → 3 quả bay vào → gập 4 nắp hộp → nhãn quả + huy hiệu `PACKED!` + hạt văng → trượt ra ngoài), kèm hover preview đường thoát, rung/đỏ khi bấm nhầm sọt bị chặn, và âm thanh Web Audio có nút tắt tiếng.
-  - 5 màn chơi tách dữ liệu hoàn toàn ra JSON (`public/levels/level-01.json` → `level-05.json`) và danh sách `index.json`.
+  - Core loop đầy đủ theo chuẩn *Car Match*: thuật toán BFS đa nguồn (multi-source BFS) xác định các sọt thoáng lối ra mép, khay chờ 7 ô tự gom nhóm cùng loại, tách biệt logic đồng bộ khỏi animation (bấm nhanh liên tiếp không lỗi race condition / double-tap), xử lý thắng/thua/deadlock, vật cản cố định và máng cấp hàng (`chutes`).
+  - Hiệu ứng 3D rõ ràng: phân biệt sọt lấy được (sáng, nổi viền màu, hơi nhô lên) vs sọt bị vây kín (mờ nhẹ, vẫn rõ màu quả để tính trước), hover preview đường trượt BFS, trượt 2 nhịp (trượt dọc lối trống ra viền → bay vào khay), đóng thùng carton gập 4 nắp có nhãn riêng từng quả + huy hiệu `PACKED!`, rung khi bấm nhầm, âm thanh Web Audio có nút tắt tiếng.
+  - 5 màn chơi tách dữ liệu hoàn toàn ra JSON (`public/levels/level-01.json` → `level-05.json`, không cần field `dir` cho từng sọt) và danh sách `index.json`.
   - Công cụ **Solver & Level Inspector** (cả CLI `npm run solve` và drawer ngay trên web): kiểm tra hợp lệ dữ liệu, giải bằng DFS + memoization `BigInt` (`removedMask`) + branch-and-bound tìm `Min Peak Tray`, mô phỏng 1.000 lượt random lấy `Random Win Rate`, gợi ý nước đi an toàn ở bất kỳ thời điểm nào, và ô sửa/test JSON trực tiếp.
 - **Chưa làm được:**
   - Chưa làm các booster của bản gốc (Undo, Magnet, Shuffle) và các cơ chế nâng cao hơn như sọt kích thước lớn `1×2`, băng chuyền động, hay cửa hầm ẩn màu.
@@ -32,13 +32,13 @@ Thay vì chỉ phóng to bảng vô tội vạ, mỗi màn thêm **đúng 1 yế
 
 | Màn | Lưới | Sọt (Thùng) | Yếu tố mới được thêm | Min Peak Tray | Random Win Rate |
 |---|---|---|---|---|---|
-| **1. First Box** | `3×4` | 6 (2 thùng) | Làm quen thao tác chạm, vào khay 7 ô, ghép 3 đóng thùng | `2` | `100.0%` |
-| **2. Clear the Lane** | `4×4` | 9 (3 thùng) | **Thứ tự mở chặn:** sọt ngoài chắn sọt trong, buộc gỡ từ ngoài vào | `3` | `100.0%` |
-| **3. Watch the Tray** | `4×5` | 15 (5 thùng) | **Áp lực khay 7 ô:** 4 loại quả cạnh tranh chỗ, bấm dàn trải dễ tràn khay | `3` | `40.3%` |
-| **4. Supply Chute** | `5×5` | 15 (5 thùng) | **Thùng gỗ chặn cố định + 1 máng cấp hàng (Chute):** chỉ nhả quả tiếp theo khi ô cửa trống | `2` | `20.6%` |
-| **5. The Greedy Trap** | `5×5` | 21 (7 thùng) | **Bẫy tham lam (Greedy Trap):** 5 loại quả, 2 máng cấp hàng, nhiều cặp lộ sẵn dụ người chơi làm đầy 7 ô nếu không mở đúng nhánh | `3` | `15.4%` |
+| **1. First Box** | `3×4` | 6 (2 thùng) | Làm quen thao tác chạm sọt thoáng lối, vào khay 7 ô, ghép 3 đóng thùng | `2` | `100.0%` |
+| **2. Peel the Outside** | `3×3` | 9 (3 thùng) | **Vây kín & bóc lớp:** 8 sọt viền sáng lấy được, sọt giữa bị vây kín cho tới khi mở được đường ra ngoài | `2` | `100.0%` |
+| **3. Carve a Path** | `5×5` | 15 (5 thùng) | **Áp lực khay 7 ô + lối hẹp:** tường gỗ đóng 2 bên tạo khoang xếp hàng (6 lối mở đầu), buộc đào sâu 1 nhánh thay vì nhặt cặp bừa | `3` | `43.1%` |
+| **4. Supply Chute** | `5×5` | 15 (5 thùng) | **Máng cấp hàng (`chute`) + ngách bên:** chỉ nhả quả tiếp theo khi ô cửa trống; cửa sổ hẹp yêu cầu chừa chỗ khay trước khi mở máng | `3` | `34.4%` |
+| **5. The Greedy Trap** | `5×6` | 21 (7 thùng) | **Bẫy tham lam (Greedy Trap):** 5 loại quả, 2 `chutes` và 2 khoang chứa (5 sọt lộ đầu), cặp ngoài dễ dụ người chơi kẹt `2+2+2+1` | `4` | `7.6%` |
 
-Màn 5 khó hơn hẳn màn 1 ở **độ sâu suy luận & chi phí sai lầm**: 7 nước đi đầu tiên đều có lời giải (`7/7` safe moves), nhưng chọn bừa các cặp dễ thấy ở viền sẽ nhanh chóng khóa khay ở `2+2+2+1`, khiến tỷ lệ thắng ngẫu nhiên tụt từ `100.0%` (màn 1) xuống còn `15.4%` (màn 5).
+Màn 5 khó hơn hẳn màn 1 ở **độ sâu suy luận & chi phí sai lầm**: 5 nước đi đầu tiên đều có lời giải (`5/5` safe moves), nhưng chọn bừa các sọt ngoài rìa sẽ nhanh chóng khóa khay 7 ô, khiến tỷ lệ thắng ngẫu nhiên tụt từ `100.0%` (màn 1) xuống còn `7.6%` (màn 5).
 
 ### 4. Nếu có thêm 1 tuần, bạn làm gì trước tiên?
 1. **Playtest thật với 5–10 người chơi mới** để đo thời gian suy nghĩ, tỷ lệ thua ở từng màn và tinh chỉnh độ khó màn 3–5 cho mượt đường cong cảm xúc.
@@ -59,7 +59,7 @@ npm run build    # Kiểm tra TypeScript + build bản production vào dist/
 ```
 
 **Thêm màn thứ 6 chỉ với 2 bước dữ liệu:**
-1. Tạo file `public/levels/level-06.json` theo cùng cấu trúc JSON (hỗ trợ 7 loại quả: `strawberry`, `banana`, `grapes`, `avocado`, `orange`, `peach`, `pineapple`).
+1. Tạo file `public/levels/level-06.json` theo cùng cấu trúc JSON (mỗi sọt chỉ cần `{ "row", "col", "fruit" }` — hỗ trợ 7 loại quả: `strawberry`, `banana`, `grapes`, `avocado`, `orange`, `peach`, `pineapple`).
 2. Thêm `"level-06.json"` vào mảng trong `public/levels/index.json` — ứng dụng tự động nạp thêm nút màn 6 mà không sửa một dòng code nào.
 
 ---

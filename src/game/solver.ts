@@ -6,8 +6,6 @@ interface SolverCrate {
   row: number;
   col: number;
   fruitIdx: number;
-  dr: number;
-  dc: number;
 }
 
 interface SolverChute {
@@ -53,14 +51,11 @@ function compileLevel(level: LevelData): CompiledLevel {
   const crates: SolverCrate[] = [];
   for (const spec of level.crates) {
     const id = crates.length;
-    const [dr, dc] = DIR_DELTA[spec.dir];
     crates.push({
       id,
       row: spec.row,
       col: spec.col,
       fruitIdx: fruitIndex.get(spec.fruit)!,
-      dr,
-      dc,
     });
     initialGrid[spec.row * cols + spec.col] = id;
   }
@@ -81,8 +76,6 @@ function compileLevel(level: LevelData): CompiledLevel {
         row: spawnRow,
         col: spawnCol,
         fruitIdx: fruitIndex.get(fruit)!,
-        dr,
-        dc,
       });
       crateIds.push(id);
     }
@@ -162,26 +155,75 @@ function buildGridFromMask(compiled: CompiledLevel, mask: bigint, outGrid: Int16
 }
 
 function getUnblockedIds(compiled: CompiledLevel, grid: Int16Array): number[] {
-  const { rows, cols, crates } = compiled;
-  const ids: number[] = [];
-  for (let idx = 0; idx < rows * cols; idx++) {
-    const id = grid[idx];
-    if (id < 0) continue;
-    const c = crates[id];
-    let r = c.row + c.dr;
-    let col = c.col + c.dc;
-    let clear = true;
-    while (r >= 0 && r < rows && col >= 0 && col < cols) {
-      if (grid[r * cols + col] !== -1) {
-        clear = false;
-        break;
+  const { rows, cols, totalCrates } = compiled;
+  const totalCells = rows * cols;
+  const visited = new Uint8Array(totalCells);
+  const seenCrate = new Uint8Array(totalCrates);
+  const queue = new Int16Array(totalCells);
+  let qLen = 0;
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (r !== 0 && r !== rows - 1 && c !== 0 && c !== cols - 1) continue;
+      const idx = r * cols + c;
+      const cell = grid[idx];
+      if (cell >= 0) {
+        seenCrate[cell] = 1;
+      } else if (cell === -1 && !visited[idx]) {
+        visited[idx] = 1;
+        queue[qLen++] = idx;
       }
-      r += c.dr;
-      col += c.dc;
     }
-    if (clear) ids.push(id);
   }
-  ids.sort((a, b) => a - b);
+
+  let head = 0;
+  while (head < qLen) {
+    const cur = queue[head++];
+    const r = Math.floor(cur / cols);
+    const c = cur % cols;
+
+    if (r > 0) {
+      const nIdx = cur - cols;
+      const cell = grid[nIdx];
+      if (cell >= 0) seenCrate[cell] = 1;
+      else if (cell === -1 && !visited[nIdx]) {
+        visited[nIdx] = 1;
+        queue[qLen++] = nIdx;
+      }
+    }
+    if (r + 1 < rows) {
+      const nIdx = cur + cols;
+      const cell = grid[nIdx];
+      if (cell >= 0) seenCrate[cell] = 1;
+      else if (cell === -1 && !visited[nIdx]) {
+        visited[nIdx] = 1;
+        queue[qLen++] = nIdx;
+      }
+    }
+    if (c > 0) {
+      const nIdx = cur - 1;
+      const cell = grid[nIdx];
+      if (cell >= 0) seenCrate[cell] = 1;
+      else if (cell === -1 && !visited[nIdx]) {
+        visited[nIdx] = 1;
+        queue[qLen++] = nIdx;
+      }
+    }
+    if (c + 1 < cols) {
+      const nIdx = cur + 1;
+      const cell = grid[nIdx];
+      if (cell >= 0) seenCrate[cell] = 1;
+      else if (cell === -1 && !visited[nIdx]) {
+        visited[nIdx] = 1;
+        queue[qLen++] = nIdx;
+      }
+    }
+  }
+
+  const ids: number[] = [];
+  for (let id = 0; id < totalCrates; id++) {
+    if (seenCrate[id]) ids.push(id);
+  }
   return ids;
 }
 
@@ -536,16 +578,13 @@ export function findSafeMoveFromState(state: GameState, maxStates = 40_000): num
   const rows = state.rows;
   const cols = state.cols;
   const remainingBoard = Array.from(state.crates.values());
-  const idToLocal = new Map<number, number>();
   const localToOrig: number[] = [];
   const crates: SolverCrate[] = [];
 
   for (const c of remainingBoard) {
     const localId = crates.length;
-    idToLocal.set(c.id, localId);
     localToOrig.push(c.id);
-    const [dr, dc] = DIR_DELTA[c.dir];
-    crates.push({ id: localId, row: c.row, col: c.col, fruitIdx: fruitIdxMap.get(c.fruit)!, dr, dc });
+    crates.push({ id: localId, row: c.row, col: c.col, fruitIdx: fruitIdxMap.get(c.fruit)! });
   }
 
   const blockerGrid = new Uint8Array(rows * cols);
@@ -569,8 +608,6 @@ export function findSafeMoveFromState(state: GameState, maxStates = 40_000): num
         row: ch.spawnRow,
         col: ch.spawnCol,
         fruitIdx: fruitIdxMap.get(q.fruit)!,
-        dr,
-        dc,
       });
       crateIds.push(localId);
     }

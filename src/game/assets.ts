@@ -361,7 +361,7 @@ export class AssetManager {
   }
 
   /**
-   * Canonical UP-facing (-Z) pallet pad texture with accent rim + bold chevron arrow.
+   * Clean rounded sorting-tray pad texture without directional arrows.
    */
   getPalletPadTexture(fruit: FruitType): THREE.CanvasTexture {
     const cached = this.palletTextures.get(fruit);
@@ -380,22 +380,15 @@ export class AssetManager {
     drawRoundedRect(ctx, 14, 14, 228, 228, 28);
     ctx.stroke();
 
-    // Subtle wood/slot inner tint
-    ctx.fillStyle = 'rgba(255,255,255,0.42)';
-    drawRoundedRect(ctx, 26, 26, 204, 204, 20);
+    // Subtle soft inner pad
+    ctx.fillStyle = 'rgba(255,255,255,0.44)';
+    drawRoundedRect(ctx, 28, 28, 200, 200, 22);
     ctx.fill();
 
-    // Bold UP chevron at top edge of pad (points to -Z when mapped on top face)
-    ctx.fillStyle = meta.accentHex;
+    // Soft circular seat in the center where the fruit sits
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
     ctx.beginPath();
-    ctx.moveTo(128, 28);
-    ctx.lineTo(182, 78);
-    ctx.lineTo(154, 78);
-    ctx.lineTo(154, 112);
-    ctx.lineTo(102, 112);
-    ctx.lineTo(102, 78);
-    ctx.lineTo(74, 78);
-    ctx.closePath();
+    ctx.arc(128, 128, 70, 0, Math.PI * 2);
     ctx.fill();
 
     const tex = toTexture(canvas);

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { AssetManager, CardboardBoxRig } from './assets';
-import { getExitPathCells, isCrateUnblocked } from './logic';
+import { getExitRoute, getUnblockedCrates } from './logic';
 import { SoundFX } from './sound';
 import {
   DIR_DELTA,
@@ -43,19 +43,31 @@ function easeInOutBack(t: number): number {
     : (Math.pow(2 * t - 2, 2) * ((c2 + 1) * (t * 2 - 2) + c2) + 2) / 2;
 }
 
+function samplePolyline(points: THREE.Vector3[], t: number): THREE.Vector3 {
+  if (points.length === 0) return new THREE.Vector3();
+  if (points.length === 1 || t <= 0) return points[0].clone();
+  if (t >= 1) return points[points.length - 1].clone();
+
+  const segCount = points.length - 1;
+  const scaled = t * segCount;
+  const idx = Math.min(segCount - 1, Math.floor(scaled));
+  const localT = scaled - idx;
+  return points[idx].clone().lerp(points[idx + 1], localT);
+}
+
 interface CrateVisual {
   id: number;
   fruit: FruitType;
-  dir: Direction;
   row: number;
   col: number;
   group: THREE.Group;
   palletGroup: THREE.Group;
-  padMesh: THREE.Mesh;
+  woodMat: THREE.MeshStandardMaterial;
   padMat: THREE.MeshStandardMaterial;
-  wedgeMat: THREE.MeshStandardMaterial;
+  rimMat: THREE.MeshBasicMaterial;
   fruitMesh: THREE.Group;
   unblocked: boolean;
+  baseY: number;
   spawnAnim?: {
     fromX: number;
     fromZ: number;
@@ -65,8 +77,6 @@ interface CrateVisual {
     duration: number;
   };
   bumpAnim?: {
-    dx: number;
-    dz: number;
     elapsed: number;
     duration: number;
   };
@@ -91,10 +101,15 @@ interface ActiveTrayFruit {
   fruit: FruitType;
   mesh: THREE.Group;
   slotIndex: number;
-  flying: boolean;
-  startPos: THREE.Vector3;
-  elapsed: number;
-  duration: number;
+  stage: 'slide' | 'arc' | 'settled';
+  palletGroup: THREE.Group | null;
+  slideWaypoints: THREE.Vector3[];
+  slideExitDir: Direction;
+  slideElapsed: number;
+  slideDuration: number;
+  arcStartPos: THREE.Vector3;
+  arcElapsed: number;
+  arcDuration: number;
 }
 
 interface PackingBoxAnim {
@@ -200,7 +215,6 @@ export class FruitPackScene {
     this.renderer.domElement.style.touchAction = 'none';
     this.container.appendChild(this.renderer.domElement);
 
-    // Lighting: warm cozy sunlit studio
     const hemi = new THREE.HemisphereLight('#fffaf0', '#d8be9e', 1.15);
     this.scene.add(hemi);
 
@@ -221,7 +235,6 @@ export class FruitPackScene {
     rimLight.position.set(-6, 6, -5);
     this.scene.add(rimLight);
 
-    // Subtle tabletop backdrop plane to catch shadows softly
     const tablePlane = new THREE.Mesh(
       new THREE.PlaneGeometry(60, 60),
       new THREE.ShadowMaterial({ opacity: 0.12 })
@@ -244,9 +257,9 @@ export class FruitPackScene {
       opacity: 0.9,
       side: THREE.DoubleSide,
     });
-    this.hintRing = new THREE.Mesh(new THREE.RingGeometry(0.41, 0.5, 32), this.hintMat);
+    this.hintRing = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.52, 32), this.hintMat);
     this.hintRing.rotation.x = -Math.PI / 2;
-    this.hintRing.position.y = 0.04;
+    this.hintRing.position.y = 0.08;
     this.hintRing.visible = false;
     this.worldRoot.add(this.hintRing);
 
@@ -336,33 +349,32 @@ export class FruitPackScene {
     if (!this.currentState || this.hoveredCrateId === null) return;
     const crate = this.currentState.crates.get(this.hoveredCrateId);
     if (!crate) return;
-    const visual = this.crateVisuals.get(crate.id);
-    if (!visual || !visual.unblocked) return;
 
-    const cells = getExitPathCells(this.currentState, crate);
+    const route = getExitRoute(this.currentState, crate);
+    if (!route) return;
+
     const meta = FRUIT_META[crate.fruit];
-    const dotGeo = new THREE.SphereGeometry(0.085, 10, 10);
+    const dotGeo = new THREE.SphereGeometry(0.09, 10, 10);
     const dotMat = new THREE.MeshBasicMaterial({
       color: meta.accentHex,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.78,
     });
 
-    for (const c of cells) {
+    for (const c of route.path) {
       const { x, z } = this.gridToWorld(c.row, c.col);
       const dot = new THREE.Mesh(dotGeo, dotMat);
       dot.position.set(x, 0.08, z);
       this.pathDotsGroup.add(dot);
     }
 
-    // One edge dot just past the exit edge
-    const [dr, dc] = DIR_DELTA[crate.dir];
-    const last = cells.length > 0 ? cells[cells.length - 1] : { row: crate.row, col: crate.col };
+    const [dr, dc] = DIR_DELTA[route.exitDir];
+    const last = route.path.length > 0 ? route.path[route.path.length - 1] : { row: crate.row, col: crate.col };
     const { x, z } = this.gridToWorld(last.row + dr * 0.75, last.col + dc * 0.75);
     const arrowDot = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.22, 4), dotMat);
     arrowDot.position.set(x, 0.12, z);
     arrowDot.rotation.order = 'YXZ';
-    arrowDot.rotation.set(-Math.PI / 2, dirToYaw(crate.dir), 0);
+    arrowDot.rotation.set(-Math.PI / 2, dirToYaw(route.exitDir), 0);
     this.pathDotsGroup.add(arrowDot);
   }
 
@@ -414,7 +426,6 @@ export class FruitPackScene {
     const boardD = this.rows * CELL;
     const framePad = 0.34;
 
-    // Oak outer frame
     const frameGeo = new THREE.BoxGeometry(boardW + framePad * 2, 0.26, boardD + framePad * 2);
     const frameMat = new THREE.MeshStandardMaterial({
       color: '#c99762',
@@ -427,7 +438,6 @@ export class FruitPackScene {
     frame.castShadow = true;
     this.boardGroup.add(frame);
 
-    // Checkered sorting tiles
     const lightTileMat = new THREE.MeshStandardMaterial({ color: '#faf4e8', roughness: 0.88 });
     const altTileMat = new THREE.MeshStandardMaterial({ color: '#efe3cd', roughness: 0.88 });
     const tileGeo = new THREE.BoxGeometry(CELL * 0.94, 0.04, CELL * 0.94);
@@ -442,7 +452,6 @@ export class FruitPackScene {
       }
     }
 
-    // Static wooden crate blockers
     for (const b of state.level.blockers ?? []) {
       const { x, z } = this.gridToWorld(b.row, b.col);
       const crateMesh = this.assets.cloneWoodenCrate();
@@ -450,7 +459,6 @@ export class FruitPackScene {
       this.boardGroup.add(crateMesh);
     }
 
-    // Tray shelf below the board
     const shelfW = this.traySize * SLOT_SPACING + 0.56;
     const shelfD = 1.18;
     const shelf = new THREE.Mesh(
@@ -462,7 +470,6 @@ export class FruitPackScene {
     shelf.castShadow = true;
     this.trayGroup.add(shelf);
 
-    // Recessed tray slots
     const slotGeo = new THREE.BoxGeometry(0.82, 0.04, 0.82);
     for (let i = 0; i < this.traySize; i++) {
       const { x, z } = this.slotToWorld(i);
@@ -508,7 +515,6 @@ export class FruitPackScene {
       roof.castShadow = true;
       group.add(roof);
 
-      // Dark dispensing mouth facing -Z
       const mouth = new THREE.Mesh(
         new THREE.BoxGeometry(0.64, 0.42, 0.08),
         new THREE.MeshBasicMaterial({ color: '#1d242e' })
@@ -516,7 +522,6 @@ export class FruitPackScene {
       mouth.position.set(0, 0.25, -0.41);
       group.add(mouth);
 
-      // Top badge showing next fruit & queue count (keep world-aligned facing camera!)
       const nextFruit = chute.queue.length > 0 ? chute.queue[0].fruit : null;
       const badgeMat = new THREE.MeshBasicMaterial({
         map: this.assets.getChuteBadgeTexture(nextFruit, chute.queue.length),
@@ -524,7 +529,6 @@ export class FruitPackScene {
       const badge = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.68), badgeMat);
       badge.position.set(0, 0.74, 0);
       badge.rotation.x = -Math.PI / 2;
-      // Counter-rotate around local Z so badge text stays upright regardless of chute dir
       badge.rotation.z = -dirToYaw(chute.dir);
       group.add(badge);
 
@@ -539,11 +543,10 @@ export class FruitPackScene {
     const target = this.gridToWorld(crate.row, crate.col);
 
     const palletGroup = new THREE.Group();
-    palletGroup.rotation.y = dirToYaw(crate.dir);
     group.add(palletGroup);
 
     const woodMat = new THREE.MeshStandardMaterial({
-      color: '#d8b282',
+      color: '#e2be8e',
       roughness: 0.78,
       flatShading: true,
     });
@@ -552,6 +555,15 @@ export class FruitPackScene {
     palletBase.castShadow = true;
     palletBase.receiveShadow = true;
     palletGroup.add(palletBase);
+
+    const rimMat = new THREE.MeshBasicMaterial({
+      color: meta.accentHex,
+      transparent: true,
+      opacity: 0.9,
+    });
+    const rim = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.04, 0.9), rimMat);
+    rim.position.y = 0.022;
+    palletGroup.add(rim);
 
     const padMat = new THREE.MeshStandardMaterial({
       map: this.assets.getPalletPadTexture(crate.fruit),
@@ -565,22 +577,6 @@ export class FruitPackScene {
     padMesh.receiveShadow = true;
     palletGroup.add(padMesh);
 
-    // 3D front chevron wedge pointing toward -Z in local pallet space
-    const wedgeMat = new THREE.MeshStandardMaterial({
-      color: meta.accentHex,
-      roughness: 0.45,
-      flatShading: true,
-      transparent: true,
-      opacity: 1,
-    });
-    const wedgeGeo = new THREE.ConeGeometry(0.11, 0.18, 4);
-    wedgeGeo.rotateY(Math.PI / 4);
-    const wedge = new THREE.Mesh(wedgeGeo, wedgeMat);
-    wedge.rotation.x = -Math.PI / 2;
-    wedge.position.set(0, 0.16, -0.37);
-    wedge.castShadow = true;
-    palletGroup.add(wedge);
-
     const fruitMesh = this.assets.cloneFruit(crate.fruit);
     fruitMesh.position.y = CRATE_FRUIT_Y;
     group.add(fruitMesh);
@@ -588,16 +584,16 @@ export class FruitPackScene {
     const visual: CrateVisual = {
       id: crate.id,
       fruit: crate.fruit,
-      dir: crate.dir,
       row: crate.row,
       col: crate.col,
       group,
       palletGroup,
-      padMesh,
+      woodMat,
       padMat,
-      wedgeMat,
+      rimMat,
       fruitMesh,
       unblocked: false,
+      baseY: 0,
     };
 
     if (fromChute) {
@@ -622,11 +618,25 @@ export class FruitPackScene {
   }
 
   private refreshUnblockedStates(state: GameState): void {
+    const accessibleIds = new Set(getUnblockedCrates(state).map((c) => c.id));
     for (const [id, visual] of this.crateVisuals.entries()) {
-      const unblocked = isCrateUnblocked(state, id);
+      const unblocked = accessibleIds.has(id);
       visual.unblocked = unblocked;
-      visual.wedgeMat.opacity = unblocked ? 1.0 : 0.38;
-      visual.padMat.opacity = unblocked ? 1.0 : 0.72;
+      if (unblocked) {
+        visual.padMat.color.set('#ffffff');
+        visual.padMat.opacity = 1.0;
+        visual.woodMat.color.set('#e2be8e');
+        visual.rimMat.opacity = 0.92;
+        visual.fruitMesh.scale.setScalar(1.0);
+        visual.baseY = 0.045;
+      } else {
+        visual.padMat.color.set('#9e9589');
+        visual.padMat.opacity = 0.88;
+        visual.woodMat.color.set('#a89174');
+        visual.rimMat.opacity = 0;
+        visual.fruitMesh.scale.setScalar(0.86);
+        visual.baseY = 0;
+      }
     }
     this.refreshHoverPreview();
   }
@@ -671,27 +681,19 @@ export class FruitPackScene {
     this.hintRing.visible = true;
   }
 
-  animateBlocked(crateId: number, blockerPos?: GridPos): void {
+  animateBlocked(crateId: number): void {
     const visual = this.crateVisuals.get(crateId);
     if (!visual) return;
-    const [dr, dc] = DIR_DELTA[visual.dir];
-    const dist = blockerPos
-      ? Math.max(0.18, Math.min(0.28, (Math.abs(blockerPos.row - visual.row) + Math.abs(blockerPos.col - visual.col)) * 0.16))
-      : 0.22;
     visual.bumpAnim = {
-      dx: dc * dist,
-      dz: dr * dist,
       elapsed: 0,
-      duration: 0.22,
+      duration: 0.24,
     };
     this.shakeTimer = 0.14;
     this.sound.playBlocked();
   }
 
   animateMove(result: MoveResult, state: GameState): void {
-    if (!result.ok) {
-      return;
-    }
+    if (!result.ok) return;
 
     this.sound.playTap();
     if (this.hintedCrateId === result.crate.id) {
@@ -702,39 +704,50 @@ export class FruitPackScene {
     if (visual) {
       this.crateVisuals.delete(result.crate.id);
 
-      // Detach fruit mesh into world coordinates before discarding pallet
-      const worldPos = new THREE.Vector3();
-      visual.fruitMesh.getWorldPosition(worldPos);
+      const startPos = visual.group.position.clone();
       this.cratesGroup.remove(visual.group);
 
-      // Animate pallet sliding slightly out along direction and fading
-      const [dr, dc] = DIR_DELTA[visual.dir];
-      visual.group.remove(visual.fruitMesh);
-      this.fxGroup.add(visual.group);
-      this.exitingPallets.push({
-        group: visual.group,
-        dx: dc * 0.9,
-        dz: dr * 0.9,
-        elapsed: 0,
-        duration: 0.2,
-      });
+      // Build BFS shortest-path waypoints: crate cell -> empty cells -> just past border edge
+      const slideWaypoints: THREE.Vector3[] = [new THREE.Vector3(startPos.x, 0.05, startPos.z)];
+      for (const cell of result.exitPath) {
+        const p = this.gridToWorld(cell.row, cell.col);
+        slideWaypoints.push(new THREE.Vector3(p.x, 0.05, p.z));
+      }
+      const [dr, dc] = DIR_DELTA[result.exitDir];
+      const lastCell =
+        result.exitPath.length > 0
+          ? result.exitPath[result.exitPath.length - 1]
+          : { row: result.crate.row, col: result.crate.col };
+      const offEdge = this.gridToWorld(lastCell.row + dr * 0.78, lastCell.col + dc * 0.78);
+      slideWaypoints.push(new THREE.Vector3(offEdge.x, 0.05, offEdge.z));
 
+      // Move palletGroup & fruitMesh separately into fxGroup for smooth 2-stage exit
+      visual.group.remove(visual.palletGroup);
+      visual.group.remove(visual.fruitMesh);
+      visual.palletGroup.position.set(startPos.x, 0.05, startPos.z);
+      visual.fruitMesh.position.set(startPos.x, 0.05 + CRATE_FRUIT_Y, startPos.z);
+      this.fxGroup.add(visual.palletGroup);
       this.fxGroup.add(visual.fruitMesh);
-      visual.fruitMesh.position.copy(worldPos);
+
+      const slideDuration = Math.min(0.28, 0.11 + (slideWaypoints.length - 1) * 0.055);
 
       this.activeTrayFruits.set(result.crate.id, {
         id: result.crate.id,
         fruit: result.crate.fruit,
         mesh: visual.fruitMesh,
         slotIndex: result.insertIndex,
-        flying: true,
-        startPos: worldPos.clone(),
-        elapsed: 0,
-        duration: 0.25,
+        stage: 'slide',
+        palletGroup: visual.palletGroup,
+        slideWaypoints,
+        slideExitDir: result.exitDir,
+        slideElapsed: 0,
+        slideDuration,
+        arcStartPos: new THREE.Vector3(),
+        arcElapsed: 0,
+        arcDuration: 0.22,
       });
     }
 
-    // Spawn any newly dispensed chute crates
     if (result.spawned.length > 0) {
       this.sound.playChute();
       for (const sp of result.spawned) {
@@ -742,12 +755,10 @@ export class FruitPackScene {
       }
     }
 
-    // If match-3 happened synchronously, pull the 3 matched fruits into an independent packing box!
     if (result.pack) {
       this.startPackingAnimation(result.pack.fruit, result.pack.crateIds, result.pack.slotIndices);
     }
 
-    // Re-sync all remaining active tray fruits to their exact snapshot slot indices
     result.traySnapshot.forEach((item, idx) => {
       const active = this.activeTrayFruits.get(item.id);
       if (active) {
@@ -758,6 +769,19 @@ export class FruitPackScene {
     this.updateChuteBadges(state);
     this.refreshUnblockedStates(state);
     this.updateTraySlotAlerts(state);
+  }
+
+  private releaseSlidingPallet(entry: ActiveTrayFruit): void {
+    if (!entry.palletGroup) return;
+    const [dr, dc] = DIR_DELTA[entry.slideExitDir];
+    this.exitingPallets.push({
+      group: entry.palletGroup,
+      dx: dc * 0.5,
+      dz: dr * 0.5,
+      elapsed: 0,
+      duration: 0.14,
+    });
+    entry.palletGroup = null;
   }
 
   private startPackingAnimation(
@@ -786,6 +810,7 @@ export class FruitPackScene {
     crateIds.forEach((id, idx) => {
       const entry = this.activeTrayFruits.get(id);
       if (entry) {
+        this.releaseSlidingPallet(entry);
         this.activeTrayFruits.delete(id);
         items.push({
           mesh: entry.mesh,
@@ -847,11 +872,11 @@ export class FruitPackScene {
     const h = Math.max(1, this.container.clientHeight);
     const aspect = w / h;
 
-    const boardW = this.cols * CELL + 0.85;
-    const trayW = this.traySize * SLOT_SPACING + 0.8;
-    const totalW = Math.max(boardW, trayW) + 0.6;
+    const boardW = this.cols * CELL + 1.35;
+    const trayW = this.traySize * SLOT_SPACING + 0.85;
+    const totalW = Math.max(boardW, trayW) + 0.5;
 
-    const minZ = this.boardOffsetZ - (this.rows * CELL) / 2 - 0.55;
+    const minZ = this.boardOffsetZ - (this.rows * CELL) / 2 - 0.85;
     const maxZ = this.trayZ + 0.95;
     const zCenter = (minZ + maxZ) / 2;
 
@@ -860,7 +885,6 @@ export class FruitPackScene {
     this.camera.lookAt(this.camBaseLook);
     this.camera.updateMatrixWorld(true);
 
-    // Project scene bounding box corners into camera space to guarantee zero clipping
     const corners = [
       new THREE.Vector3(-totalW / 2, 0, minZ),
       new THREE.Vector3(totalW / 2, 0, minZ),
@@ -883,7 +907,6 @@ export class FruitPackScene {
       maxY = Math.max(maxY, c.y);
     }
 
-    // Extra headroom at top for the floating top HUD bar
     const topHudPad = (maxY - minY) * 0.16;
     const bottomPad = (maxY - minY) * 0.05;
     const reqHeight = maxY - minY + topHudPad + bottomPad;
@@ -903,7 +926,6 @@ export class FruitPackScene {
     this.camera.bottom = midY - frustumHeight / 2;
     this.camera.updateProjectionMatrix();
 
-    // Update shadow frustum to match scene bounds
     const shadowHalf = Math.max(totalW, maxZ - minZ) * 0.72;
     this.dirLight.shadow.camera.left = -shadowHalf;
     this.dirLight.shadow.camera.right = shadowHalf;
@@ -928,11 +950,10 @@ export class FruitPackScene {
     const dt = Math.min(0.05, (now - this.lastTime) / 1000);
     this.lastTime = now;
 
-    // 1. Update board crates (hover lift, spawn slide, blocked bump)
+    // 1. Update board crates (accessible lift, hover lift, spawn slide, blocked rattle)
     for (const visual of this.crateVisuals.values()) {
       let x = this.gridToWorld(visual.row, visual.col).x;
       let z = this.gridToWorld(visual.row, visual.col).z;
-      let y = 0;
 
       if (visual.spawnAnim) {
         visual.spawnAnim.elapsed += dt;
@@ -947,19 +968,18 @@ export class FruitPackScene {
       if (visual.bumpAnim) {
         visual.bumpAnim.elapsed += dt;
         const t = Math.min(1, visual.bumpAnim.elapsed / visual.bumpAnim.duration);
-        const pulse = Math.sin(t * Math.PI);
-        x += visual.bumpAnim.dx * pulse;
-        z += visual.bumpAnim.dz * pulse;
+        const rattle = Math.sin(t * Math.PI * 5) * (1 - t) * 0.11;
+        x += rattle;
         visual.padMat.emissive.setHex(0xef4444);
-        visual.padMat.emissiveIntensity = pulse * 0.65;
+        visual.padMat.emissiveIntensity = (1 - t) * 0.55;
         if (t >= 1) {
           visual.padMat.emissiveIntensity = 0;
           visual.bumpAnim = undefined;
         }
       }
 
-      const targetLift = visual.unblocked && this.hoveredCrateId === visual.id ? 0.09 : 0;
-      y = THREE.MathUtils.lerp(visual.group.position.y, targetLift, Math.min(1, dt * 16));
+      const targetY = visual.baseY + (visual.unblocked && this.hoveredCrateId === visual.id ? 0.08 : 0);
+      const y = THREE.MathUtils.lerp(visual.group.position.y, targetY, Math.min(1, dt * 16));
       visual.group.position.set(x, y, z);
     }
 
@@ -975,8 +995,8 @@ export class FruitPackScene {
       const p = this.exitingPallets[i];
       p.elapsed += dt;
       const t = Math.min(1, p.elapsed / p.duration);
-      p.group.position.x += p.dx * dt * 4.2;
-      p.group.position.z += p.dz * dt * 4.2;
+      p.group.position.x += p.dx * dt * 2.5;
+      p.group.position.z += p.dz * dt * 2.5;
       p.group.scale.setScalar(Math.max(0.01, 1 - t));
       if (t >= 1) {
         this.fxGroup.remove(p.group);
@@ -984,21 +1004,36 @@ export class FruitPackScene {
       }
     }
 
-    // 4. Active tray fruits (flying in or smoothly shifting horizontally)
+    // 4. Active tray fruits (Stage 1: slide along BFS path -> Stage 2: arc to tray -> settled lerp)
     for (const active of this.activeTrayFruits.values()) {
       const slotPos = this.slotToWorld(active.slotIndex);
-      if (active.flying) {
-        active.elapsed += dt;
-        const t = Math.min(1, active.elapsed / active.duration);
+
+      if (active.stage === 'slide') {
+        active.slideElapsed += dt;
+        const t = Math.min(1, active.slideElapsed / active.slideDuration);
+        const pos = samplePolyline(active.slideWaypoints, easeOutCubic(t));
+        if (active.palletGroup) {
+          active.palletGroup.position.copy(pos);
+        }
+        active.mesh.position.set(pos.x, pos.y + CRATE_FRUIT_Y, pos.z);
+        if (t >= 1) {
+          this.releaseSlidingPallet(active);
+          active.stage = 'arc';
+          active.arcElapsed = 0;
+          active.arcStartPos.copy(active.mesh.position);
+        }
+      } else if (active.stage === 'arc') {
+        active.arcElapsed += dt;
+        const t = Math.min(1, active.arcElapsed / active.arcDuration);
         const e = easeOutCubic(t);
-        active.mesh.position.x = THREE.MathUtils.lerp(active.startPos.x, slotPos.x, e);
-        active.mesh.position.z = THREE.MathUtils.lerp(active.startPos.z, slotPos.z, e);
-        const arc = Math.sin(t * Math.PI) * 0.95;
-        active.mesh.position.y = THREE.MathUtils.lerp(active.startPos.y, TRAY_FRUIT_Y, e) + arc;
+        active.mesh.position.x = THREE.MathUtils.lerp(active.arcStartPos.x, slotPos.x, e);
+        active.mesh.position.z = THREE.MathUtils.lerp(active.arcStartPos.z, slotPos.z, e);
+        const arc = Math.sin(t * Math.PI) * 0.85;
+        active.mesh.position.y = THREE.MathUtils.lerp(active.arcStartPos.y, TRAY_FRUIT_Y, e) + arc;
         active.mesh.rotation.y = e * Math.PI * 0.5;
         active.mesh.scale.setScalar(THREE.MathUtils.lerp(1.0, 0.82, e));
         if (t >= 1) {
-          active.flying = false;
+          active.stage = 'settled';
           active.mesh.rotation.y = 0;
           active.mesh.scale.setScalar(0.82);
         }
@@ -1010,14 +1045,13 @@ export class FruitPackScene {
       }
     }
 
-    // 5. Packing boxes (3-phase: fly into box -> fold flaps + pop badge -> zip off right)
+    // 5. Packing boxes
     for (let i = this.packingBoxes.length - 1; i >= 0; i--) {
       const box = this.packingBoxes[i];
       box.elapsed += dt;
       const e = box.elapsed;
 
       if (e < 0.24) {
-        // Phase 1: pop box open & arc 3 fruits inside
         const t = Math.min(1, e / 0.24);
         const k = easeOutCubic(t);
         box.rig.group.scale.setScalar(THREE.MathUtils.lerp(0.45, 1.0, k));
@@ -1030,7 +1064,6 @@ export class FruitPackScene {
           item.mesh.scale.setScalar(THREE.MathUtils.lerp(0.82, 0.56, k));
         }
       } else if (e < 0.46) {
-        // Phase 2: fold flaps shut + squash/stretch + burst + PACKED! badge
         if (!box.burstSpawned) {
           box.burstSpawned = true;
           this.sound.playPack();
@@ -1048,7 +1081,6 @@ export class FruitPackScene {
         box.spriteMat.opacity = Math.min(1, t * 2.2);
         box.sprite.position.y = box.anchorPos.y + 0.95 + easeOutCubic(t) * 0.42;
       } else if (e < 0.78) {
-        // Phase 3: slide packed box away to the right
         const t = Math.min(1, (e - 0.46) / 0.32);
         const k = t * t;
         box.rig.setFlapProgress(1);

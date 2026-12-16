@@ -100,7 +100,6 @@ export interface CrateSpec {
   row: number;
   col: number;
   fruit: FruitType;
-  dir: Direction;
 }
 
 export interface BlockerSpec {
@@ -132,7 +131,6 @@ export interface RuntimeCrate {
   row: number;
   col: number;
   fruit: FruitType;
-  dir: Direction;
   source: 'board' | 'chute';
   chuteIndex?: number;
 }
@@ -181,6 +179,11 @@ export interface GridPos {
   col: number;
 }
 
+export interface ExitRoute {
+  path: GridPos[];
+  exitDir: Direction;
+}
+
 export interface PackEvent {
   fruit: FruitType;
   crateIds: [number, number, number];
@@ -199,6 +202,8 @@ export type MoveResult =
       ok: true;
       crate: RuntimeCrate;
       insertIndex: number;
+      exitPath: GridPos[];
+      exitDir: Direction;
       pack: PackEvent | null;
       spawned: SpawnEvent[];
       traySnapshot: TrayItem[];
@@ -207,7 +212,6 @@ export type MoveResult =
   | {
       ok: false;
       reason: 'not-playing' | 'missing-crate' | 'blocked';
-      blockerPos?: GridPos;
     };
 
 export interface ValidationResult {

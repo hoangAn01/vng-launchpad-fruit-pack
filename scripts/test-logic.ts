@@ -5,8 +5,9 @@ import {
   applyTap,
   applyTapAtCell,
   createGameState,
-  getBlockingCell,
+  getExitRoute,
   getUnblockedCrates,
+  isCrateUnblocked,
   validateLevel,
 } from '../src/game/logic';
 import { findSafeMoveFromState, solveLevel } from '../src/game/solver';
@@ -17,31 +18,59 @@ function runTest(name: string, fn: () => void): void {
   console.log(`PASS: ${name}`);
 }
 
-runTest('Raycast checks all 4 directions, blockers, and chutes', () => {
+runTest('BFS accessibility handles enclosed rings, winding 90-degree exits, blockers, and chutes', () => {
+  // 5x5 grid with a closed ring around (2,2) + interior empty cell at (2,1)
   const level: LevelData = {
-    id: 't-raycast',
-    name: 'Raycast',
-    rows: 4,
-    cols: 4,
-    crates: [
-      { row: 0, col: 1, fruit: 'strawberry', dir: 'up' },
-      { row: 1, col: 1, fruit: 'strawberry', dir: 'up' }, // blocked by (0,1)
-      { row: 2, col: 0, fruit: 'strawberry', dir: 'left' },
-      { row: 2, col: 2, fruit: 'banana', dir: 'down' }, // blocked by blocker at (3,2)
-      { row: 0, col: 3, fruit: 'banana', dir: 'right' },
-      { row: 1, col: 3, fruit: 'banana', dir: 'down' }, // blocked by chute at (2,3)
+    id: 't-bfs',
+    name: 'BFS',
+    rows: 5,
+    cols: 5,
+    blockers: [
+      { row: 1, col: 0 },
+      { row: 2, col: 0 },
+      { row: 3, col: 0 },
+      { row: 1, col: 3 },
+      { row: 2, col: 3 },
+      { row: 3, col: 3 },
     ],
-    blockers: [{ row: 3, col: 2 }],
-    chutes: [{ row: 2, col: 3, dir: 'left', queue: ['grapes', 'grapes', 'grapes'] }],
+    chutes: [{ row: 1, col: 1, dir: 'right', queue: [] }],
+    crates: [
+      { row: 1, col: 2, fruit: 'strawberry' }, // seals top of interior pocket
+      { row: 2, col: 2, fruit: 'banana' }, // trapped inside despite empty neighbor at (2,1)!
+      { row: 3, col: 1, fruit: 'strawberry' },
+      { row: 3, col: 2, fruit: 'strawberry' }, // seals bottom of interior pocket
+      { row: 4, col: 1, fruit: 'banana' }, // blocks (3,1) from below
+      { row: 4, col: 2, fruit: 'banana' }, // blocks (3,2) from below
+    ],
   };
-  const state = createGameState(level);
-  assert.deepEqual(getBlockingCell(state, state.crates.get(1)!), { row: 0, col: 1 });
-  assert.deepEqual(getBlockingCell(state, state.crates.get(3)!), { row: 3, col: 2 });
-  assert.deepEqual(getBlockingCell(state, state.crates.get(5)!), { row: 2, col: 3 });
 
-  const unblockedIds = getUnblockedCrates(state).map((c) => c.id);
-  // crates 0, 2, 4 are unblocked; chute crate at (2,2)? Wait: (2,2) has crate 3 (banana, down), so chute spawn is occupied!
-  assert.deepEqual(unblockedIds, [0, 2, 4]);
+  const state = createGameState(level);
+  // Initially (2,2) is surrounded by chute (1,1), crate (1,2), blockers (2,0)&(2,3), crates (3,1)&(3,2)
+  // Even though (2,1) is empty, there is NO path to the border!
+  assert.equal(isCrateUnblocked(state, 1), false);
+  assert.equal(getExitRoute(state, state.crates.get(1)!), null);
+
+  // Outer accessible crates: (4,1) id=4, (4,2) id=5, and (1,2) id=0 (empty (0,2) above it!)
+  assert.deepEqual(
+    getUnblockedCrates(state).map((c) => c.id),
+    [0, 4, 5]
+  );
+
+  // Removing (4,1) exposes (3,1) -> removing (3,1) opens winding path (2,1)->(3,1)->(4,1) for (2,2)!
+  assert.equal(applyTap(state, 4).ok, true);
+  assert.equal(isCrateUnblocked(state, 2), true); // (3,1)
+  assert.equal(isCrateUnblocked(state, 1), false); // (2,2) still blocked
+
+  assert.equal(applyTap(state, 2).ok, true); // removes (3,1)
+  assert.equal(isCrateUnblocked(state, 1), true); // now (2,2) has a 90-degree path!
+  const route = getExitRoute(state, state.crates.get(1)!);
+  assert.ok(route !== null);
+  assert.equal(route?.exitDir, 'down');
+  assert.deepEqual(route?.path, [
+    { row: 2, col: 1 },
+    { row: 3, col: 1 },
+    { row: 4, col: 1 },
+  ]);
 });
 
 runTest('Grouped tray insertion & synchronous match-3', () => {
@@ -51,25 +80,22 @@ runTest('Grouped tray insertion & synchronous match-3', () => {
     rows: 3,
     cols: 3,
     crates: [
-      { row: 0, col: 0, fruit: 'strawberry', dir: 'up' },
-      { row: 0, col: 1, fruit: 'banana', dir: 'up' },
-      { row: 0, col: 2, fruit: 'strawberry', dir: 'up' },
-      { row: 1, col: 0, fruit: 'strawberry', dir: 'left' },
-      { row: 1, col: 1, fruit: 'banana', dir: 'down' },
-      { row: 1, col: 2, fruit: 'banana', dir: 'right' },
+      { row: 0, col: 0, fruit: 'strawberry' },
+      { row: 0, col: 1, fruit: 'banana' },
+      { row: 0, col: 2, fruit: 'strawberry' },
+      { row: 1, col: 0, fruit: 'strawberry' },
+      { row: 1, col: 1, fruit: 'banana' },
+      { row: 1, col: 2, fruit: 'banana' },
     ],
   };
   const state = createGameState(level);
-  const r1 = applyTap(state, 0); // strawberry
-  assert.equal(r1.ok, true);
-  const r2 = applyTap(state, 1); // banana
-  assert.equal(r2.ok, true);
+  assert.equal(applyTap(state, 0).ok, true);
+  assert.equal(applyTap(state, 1).ok, true);
   assert.deepEqual(
     state.tray.map((x) => x.fruit),
     ['strawberry', 'banana']
   );
 
-  // Tapping 2nd strawberry inserts right after 1st strawberry (index 1), before banana!
   const r3 = applyTap(state, 2);
   assert.equal(r3.ok, true);
   if (r3.ok) {
@@ -80,7 +106,6 @@ runTest('Grouped tray insertion & synchronous match-3', () => {
     ['strawberry', 'strawberry', 'banana']
   );
 
-  // Tapping 3rd strawberry triggers synchronous pack!
   const r4 = applyTap(state, 3);
   assert.equal(r4.ok, true);
   if (r4.ok) {
@@ -102,36 +127,34 @@ runTest('7th slot completing match-3 does NOT lose; 7th unmatched loses', () => 
     rows: 3,
     cols: 4,
     crates: [
-      { row: 0, col: 0, fruit: 'strawberry', dir: 'up' },
-      { row: 0, col: 1, fruit: 'strawberry', dir: 'up' },
-      { row: 0, col: 2, fruit: 'banana', dir: 'up' },
-      { row: 0, col: 3, fruit: 'banana', dir: 'up' },
-      { row: 1, col: 0, fruit: 'grapes', dir: 'left' },
-      { row: 1, col: 3, fruit: 'grapes', dir: 'right' },
-      { row: 2, col: 0, fruit: 'strawberry', dir: 'down' },
-      { row: 2, col: 1, fruit: 'banana', dir: 'down' },
-      { row: 2, col: 2, fruit: 'grapes', dir: 'down' },
-      { row: 2, col: 3, fruit: 'avocado', dir: 'down' },
-      { row: 1, col: 1, fruit: 'avocado', dir: 'up' },
-      { row: 1, col: 2, fruit: 'avocado', dir: 'up' },
+      { row: 0, col: 0, fruit: 'strawberry' },
+      { row: 0, col: 1, fruit: 'strawberry' },
+      { row: 0, col: 2, fruit: 'banana' },
+      { row: 0, col: 3, fruit: 'banana' },
+      { row: 1, col: 0, fruit: 'grapes' },
+      { row: 1, col: 3, fruit: 'grapes' },
+      { row: 2, col: 0, fruit: 'strawberry' },
+      { row: 2, col: 1, fruit: 'banana' },
+      { row: 2, col: 2, fruit: 'grapes' },
+      { row: 2, col: 3, fruit: 'avocado' },
+      { row: 1, col: 1, fruit: 'avocado' },
+      { row: 1, col: 2, fruit: 'avocado' },
     ],
   });
 
-  // Case A: 2S + 2B + 2G = 6 slots, then 7th is S -> matches 3, tray drops to 4, status stays playing
   const sWin7 = createGameState(makeBase());
   for (let id = 0; id < 6; id++) applyTap(sWin7, id);
   assert.equal(sWin7.tray.length, 6);
   assert.equal(sWin7.status, 'playing');
 
-  const resMatch7 = applyTap(sWin7, 6); // 3rd strawberry
+  const resMatch7 = applyTap(sWin7, 6);
   assert.equal(resMatch7.ok, true);
   assert.equal(sWin7.tray.length, 4);
   assert.equal(sWin7.status, 'playing');
 
-  // Case B: 2S + 2B + 2G = 6 slots, then 7th is avocado -> tray length 7, status === 'lost'
   const sLose7 = createGameState(makeBase());
   for (let id = 0; id < 6; id++) applyTap(sLose7, id);
-  const resFail7 = applyTap(sLose7, 9); // avocado
+  const resFail7 = applyTap(sLose7, 9);
   assert.equal(resFail7.ok, true);
   assert.equal(sLose7.tray.length, 7);
   assert.equal(sLose7.status, 'lost');
@@ -144,9 +167,9 @@ runTest('Double-tapping same crate rejects cleanly without mutating state', () =
     rows: 2,
     cols: 3,
     crates: [
-      { row: 0, col: 0, fruit: 'strawberry', dir: 'up' },
-      { row: 0, col: 1, fruit: 'strawberry', dir: 'up' },
-      { row: 0, col: 2, fruit: 'strawberry', dir: 'up' },
+      { row: 0, col: 0, fruit: 'strawberry' },
+      { row: 0, col: 1, fruit: 'strawberry' },
+      { row: 0, col: 2, fruit: 'strawberry' },
     ],
   };
   const state = createGameState(level);
@@ -169,16 +192,15 @@ runTest('Chute spawns queued crate when spawn cell clears and stays solid when e
     cols: 3,
     chutes: [{ row: 0, col: 0, dir: 'right', queue: ['banana', 'banana'] }],
     crates: [
-      { row: 0, col: 1, fruit: 'strawberry', dir: 'up' },
-      { row: 1, col: 0, fruit: 'strawberry', dir: 'down' },
-      { row: 1, col: 1, fruit: 'strawberry', dir: 'down' },
-      { row: 1, col: 2, fruit: 'banana', dir: 'right' },
+      { row: 0, col: 1, fruit: 'strawberry' },
+      { row: 1, col: 0, fruit: 'strawberry' },
+      { row: 1, col: 1, fruit: 'strawberry' },
+      { row: 1, col: 2, fruit: 'banana' },
     ],
   };
   const state = createGameState(level);
   assert.equal(state.chutes[0].queue.length, 2);
 
-  // Tap (0,1) -> clears spawn cell -> spawns first banana
   const r1 = applyTap(state, 0);
   assert.equal(r1.ok, true);
   if (r1.ok) {
@@ -187,7 +209,6 @@ runTest('Chute spawns queued crate when spawn cell clears and stays solid when e
   }
   assert.equal(state.chutes[0].queue.length, 1);
 
-  // Tap spawned banana -> spawns 2nd banana
   const spawnedId1 = r1.ok ? r1.spawned[0].crate.id : -1;
   const r2 = applyTap(state, spawnedId1);
   assert.equal(r2.ok, true);
@@ -196,7 +217,6 @@ runTest('Chute spawns queued crate when spawn cell clears and stays solid when e
   }
   assert.equal(state.chutes[0].queue.length, 0);
 
-  // Tap 2nd banana -> queue empty, nothing spawns, chute cell remains solid
   const spawnedId2 = r2.ok ? r2.spawned[0].crate.id : -1;
   const r3 = applyTap(state, spawnedId2);
   assert.equal(r3.ok, true);
@@ -213,8 +233,8 @@ runTest('validateLevel catches invalid counts, duplicate coords, out-of-bounds, 
     rows: 2,
     cols: 2,
     crates: [
-      { row: 0, col: 0, fruit: 'strawberry', dir: 'up' },
-      { row: 0, col: 1, fruit: 'strawberry', dir: 'up' },
+      { row: 0, col: 0, fruit: 'strawberry' },
+      { row: 0, col: 1, fruit: 'strawberry' },
     ],
   });
   assert.equal(badCount.valid, false);
@@ -225,9 +245,9 @@ runTest('validateLevel catches invalid counts, duplicate coords, out-of-bounds, 
     rows: 2,
     cols: 3,
     crates: [
-      { row: 0, col: 0, fruit: 'strawberry', dir: 'up' },
-      { row: 0, col: 0, fruit: 'strawberry', dir: 'up' },
-      { row: 0, col: 1, fruit: 'strawberry', dir: 'up' },
+      { row: 0, col: 0, fruit: 'strawberry' },
+      { row: 0, col: 0, fruit: 'strawberry' },
+      { row: 0, col: 1, fruit: 'strawberry' },
     ],
   });
   assert.equal(dupCoord.valid, false);
@@ -238,9 +258,9 @@ runTest('validateLevel catches invalid counts, duplicate coords, out-of-bounds, 
     rows: 2,
     cols: 2,
     crates: [
-      { row: 0, col: 0, fruit: 'strawberry', dir: 'up' },
-      { row: 0, col: 1, fruit: 'strawberry', dir: 'up' },
-      { row: 2, col: 0, fruit: 'strawberry', dir: 'up' },
+      { row: 0, col: 0, fruit: 'strawberry' },
+      { row: 0, col: 1, fruit: 'strawberry' },
+      { row: 2, col: 0, fruit: 'strawberry' },
     ],
   });
   assert.equal(outOfBounds.valid, false);
@@ -252,23 +272,29 @@ runTest('validateLevel catches invalid counts, duplicate coords, out-of-bounds, 
     cols: 2,
     chutes: [{ row: 0, col: 0, dir: 'up', queue: ['strawberry'] }],
     crates: [
-      { row: 1, col: 0, fruit: 'strawberry', dir: 'down' },
-      { row: 1, col: 1, fruit: 'strawberry', dir: 'down' },
+      { row: 1, col: 0, fruit: 'strawberry' },
+      { row: 1, col: 1, fruit: 'strawberry' },
     ],
   });
   assert.equal(badChuteSpawn.valid, false);
 });
 
-runTest('Solver detects head-on deadlock and replays all 5 shipped levels to win', () => {
+runTest('Solver detects enclosed deadlock and replays all 5 shipped levels to win', () => {
   const deadlockLevel: LevelData = {
     id: 't-deadlock',
     name: 'Deadlock',
-    rows: 2,
+    rows: 3,
     cols: 3,
+    blockers: [
+      { row: 0, col: 1 },
+      { row: 1, col: 0 },
+      { row: 1, col: 2 },
+      { row: 2, col: 1 },
+    ],
     crates: [
-      { row: 0, col: 0, fruit: 'strawberry', dir: 'right' },
-      { row: 0, col: 1, fruit: 'strawberry', dir: 'left' },
-      { row: 1, col: 0, fruit: 'strawberry', dir: 'down' },
+      { row: 1, col: 1, fruit: 'strawberry' }, // enclosed by 4 blockers
+      { row: 0, col: 0, fruit: 'strawberry' },
+      { row: 2, col: 2, fruit: 'strawberry' },
     ],
   };
   const deadReport = solveLevel(deadlockLevel, { rollouts: 100 });
@@ -306,10 +332,10 @@ runTest('findSafeMoveFromState handles empty first chute with non-empty second c
       { row: 2, col: 0, dir: 'right', queue: ['strawberry', 'strawberry'] },
     ],
     crates: [
-      { row: 0, col: 1, fruit: 'banana', dir: 'up' },
-      { row: 0, col: 2, fruit: 'banana', dir: 'up' },
-      { row: 1, col: 2, fruit: 'banana', dir: 'right' },
-      { row: 2, col: 1, fruit: 'strawberry', dir: 'right' },
+      { row: 0, col: 1, fruit: 'banana' },
+      { row: 0, col: 2, fruit: 'banana' },
+      { row: 1, col: 2, fruit: 'banana' },
+      { row: 2, col: 1, fruit: 'strawberry' },
     ],
   };
 

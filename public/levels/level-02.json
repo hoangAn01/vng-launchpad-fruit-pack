@@ -1,20 +1,19 @@
 {
   "id": "level-02",
-  "name": "Clear the Lane",
-  "subtitle": "Outer crates block inner lanes — clear from the outside in.",
-  "rows": 4,
-  "cols": 4,
+  "name": "Peel the Outside",
+  "subtitle": "The center crate is boxed in — clear an outer crate to open a path inside.",
+  "rows": 3,
+  "cols": 3,
   "traySize": 7,
   "crates": [
-    { "row": 0, "col": 1, "fruit": "strawberry", "dir": "up" },
-    { "row": 1, "col": 0, "fruit": "banana", "dir": "left" },
-    { "row": 1, "col": 3, "fruit": "grapes", "dir": "right" },
-    { "row": 3, "col": 2, "fruit": "strawberry", "dir": "down" },
-
-    { "row": 1, "col": 1, "fruit": "grapes", "dir": "up" },
-    { "row": 1, "col": 2, "fruit": "banana", "dir": "right" },
-    { "row": 2, "col": 1, "fruit": "strawberry", "dir": "left" },
-    { "row": 2, "col": 2, "fruit": "grapes", "dir": "down" },
-    { "row": 2, "col": 0, "fruit": "banana", "dir": "left" }
+    { "row": 0, "col": 0, "fruit": "strawberry" },
+    { "row": 0, "col": 1, "fruit": "banana" },
+    { "row": 0, "col": 2, "fruit": "grapes" },
+    { "row": 1, "col": 0, "fruit": "grapes" },
+    { "row": 1, "col": 1, "fruit": "strawberry" },
+    { "row": 1, "col": 2, "fruit": "banana" },
+    { "row": 2, "col": 0, "fruit": "banana" },
+    { "row": 2, "col": 1, "fruit": "strawberry" },
+    { "row": 2, "col": 2, "fruit": "grapes" }
   ]
 }

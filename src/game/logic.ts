@@ -3,6 +3,7 @@ import {
   DIR_DELTA,
   DIRECTIONS,
   Direction,
+  ExitRoute,
   FRUIT_TYPES,
   FruitType,
   GameState,
@@ -158,9 +159,6 @@ export function validateLevel(raw: unknown): ValidationResult {
       const f = cr.fruit as FruitType;
       fruitCounts[f] = (fruitCounts[f] ?? 0) + 1;
     }
-    if (!DIR_SET.has(String(cr.dir))) {
-      errors.push(`Crate #${idx} has invalid direction "${String(cr.dir)}".`);
-    }
     const key = posKey(cr.row, cr.col);
     if (occupied.has(key)) {
       errors.push(`Cell (${cr.row}, ${cr.col}) is occupied twice (crate #${idx} vs ${occupied.get(key)}).`);
@@ -238,7 +236,6 @@ export function createGameState(level: LevelData): GameState {
       row: spec.row,
       col: spec.col,
       fruit: spec.fruit,
-      dir: spec.dir,
       source: 'board',
     };
     crates.set(crate.id, crate);
@@ -256,7 +253,6 @@ export function createGameState(level: LevelData): GameState {
       row: spawnRow,
       col: spawnCol,
       fruit,
-      dir: spec.dir,
       source: 'chute',
       chuteIndex: index,
     }));
@@ -307,46 +303,132 @@ export function getRemainingTotal(state: GameState): number {
   return state.crates.size + inChutes;
 }
 
-export function getBlockingCell(state: GameState, crate: RuntimeCrate): GridPos | null {
-  const [dr, dc] = DIR_DELTA[crate.dir];
-  let r = crate.row + dr;
-  let c = crate.col + dc;
-  while (r >= 0 && r < state.rows && c >= 0 && c < state.cols) {
-    if (state.grid[r][c] !== null) {
-      return { row: r, col: c };
-    }
-    r += dr;
-    c += dc;
+export function getBorderExitDir(rows: number, cols: number, row: number, col: number): Direction | null {
+  if (row === 0) return 'up';
+  if (row === rows - 1) return 'down';
+  if (col === 0) return 'left';
+  if (col === cols - 1) return 'right';
+  return null;
+}
+
+export function getExitRoute(state: GameState, crate: RuntimeCrate): ExitRoute | null {
+  const { rows, cols, grid } = state;
+  const directDir = getBorderExitDir(rows, cols, crate.row, crate.col);
+  if (directDir !== null) {
+    return { path: [], exitDir: directDir };
   }
+
+  const total = rows * cols;
+  const visited = new Uint8Array(total);
+  const parent = new Int16Array(total);
+  parent.fill(-1);
+  const queue: number[] = [];
+
+  for (const dir of DIRECTIONS) {
+    const [dr, dc] = DIR_DELTA[dir];
+    const nr = crate.row + dr;
+    const nc = crate.col + dc;
+    if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+    if (grid[nr][nc] !== null) continue;
+    const idx = nr * cols + nc;
+    if (visited[idx]) continue;
+    visited[idx] = 1;
+    queue.push(idx);
+  }
+
+  let head = 0;
+  while (head < queue.length) {
+    const cur = queue[head++];
+    const r = Math.floor(cur / cols);
+    const c = cur % cols;
+    const exitDir = getBorderExitDir(rows, cols, r, c);
+    if (exitDir !== null) {
+      const path: GridPos[] = [];
+      let p = cur;
+      while (p !== -1) {
+        path.push({ row: Math.floor(p / cols), col: p % cols });
+        p = parent[p];
+      }
+      path.reverse();
+      return { path, exitDir };
+    }
+
+    for (const dir of DIRECTIONS) {
+      const [dr, dc] = DIR_DELTA[dir];
+      const nr = r + dr;
+      const nc = c + dc;
+      if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+      if (grid[nr][nc] !== null) continue;
+      const nIdx = nr * cols + nc;
+      if (visited[nIdx]) continue;
+      visited[nIdx] = 1;
+      parent[nIdx] = cur;
+      queue.push(nIdx);
+    }
+  }
+
   return null;
 }
 
 export function isCrateUnblocked(state: GameState, crateId: number): boolean {
   const crate = state.crates.get(crateId);
   if (!crate) return false;
-  return getBlockingCell(state, crate) === null;
+  return getExitRoute(state, crate) !== null;
 }
 
 export function getExitPathCells(state: GameState, crate: RuntimeCrate): GridPos[] {
-  const [dr, dc] = DIR_DELTA[crate.dir];
-  const cells: GridPos[] = [];
-  let r = crate.row + dr;
-  let c = crate.col + dc;
-  while (r >= 0 && r < state.rows && c >= 0 && c < state.cols) {
-    if (state.grid[r][c] !== null) break;
-    cells.push({ row: r, col: c });
-    r += dr;
-    c += dc;
-  }
-  return cells;
+  return getExitRoute(state, crate)?.path ?? [];
 }
 
 export function getUnblockedCrates(state: GameState): RuntimeCrate[] {
-  const result: RuntimeCrate[] = [];
-  for (const crate of state.crates.values()) {
-    if (getBlockingCell(state, crate) === null) {
-      result.push(crate);
+  const { rows, cols, grid, crates } = state;
+  const visited = new Uint8Array(rows * cols);
+  const accessibleIds = new Set<number>();
+  const queue: number[] = [];
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (r !== 0 && r !== rows - 1 && c !== 0 && c !== cols - 1) continue;
+      const occ = grid[r][c];
+      if (occ?.kind === 'crate') {
+        accessibleIds.add(occ.id);
+      } else if (occ === null) {
+        const idx = r * cols + c;
+        if (!visited[idx]) {
+          visited[idx] = 1;
+          queue.push(idx);
+        }
+      }
     }
+  }
+
+  let head = 0;
+  while (head < queue.length) {
+    const cur = queue[head++];
+    const r = Math.floor(cur / cols);
+    const c = cur % cols;
+    for (const dir of DIRECTIONS) {
+      const [dr, dc] = DIR_DELTA[dir];
+      const nr = r + dr;
+      const nc = c + dc;
+      if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+      const nOcc = grid[nr][nc];
+      if (nOcc?.kind === 'crate') {
+        accessibleIds.add(nOcc.id);
+      } else if (nOcc === null) {
+        const nIdx = nr * cols + nc;
+        if (!visited[nIdx]) {
+          visited[nIdx] = 1;
+          queue.push(nIdx);
+        }
+      }
+    }
+  }
+
+  const result: RuntimeCrate[] = [];
+  for (const id of accessibleIds) {
+    const cr = crates.get(id);
+    if (cr) result.push(cr);
   }
   result.sort((a, b) => a.id - b.id);
   return result;
@@ -362,9 +444,9 @@ export function applyTap(state: GameState, crateId: number): MoveResult {
     return { ok: false, reason: 'missing-crate' };
   }
 
-  const blockerPos = getBlockingCell(state, crate);
-  if (blockerPos !== null) {
-    return { ok: false, reason: 'blocked', blockerPos };
+  const route = getExitRoute(state, crate);
+  if (route === null) {
+    return { ok: false, reason: 'blocked' };
   }
 
   const crateCopy: RuntimeCrate = { ...crate };
@@ -427,6 +509,8 @@ export function applyTap(state: GameState, crateId: number): MoveResult {
     ok: true,
     crate: crateCopy,
     insertIndex,
+    exitPath: route.path,
+    exitDir: route.exitDir,
     pack,
     spawned,
     traySnapshot: state.tray.map((item) => ({ ...item })),
