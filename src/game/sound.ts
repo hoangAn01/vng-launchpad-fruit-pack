@@ -79,6 +79,20 @@ export class SoundFX {
     this.tone(300, 440, 0.08, 'sine', 0.05, 0.06);
   }
 
+  playReveal(): void {
+    this.tone(320, 620, 0.11, 'triangle', 0.08, 0);
+    this.tone(660, 880, 0.09, 'sine', 0.06, 0.05);
+  }
+
+  playUndo(): void {
+    this.tone(540, 340, 0.11, 'triangle', 0.07, 0);
+  }
+
+  playMagnet(): void {
+    this.tone(340, 740, 0.16, 'sine', 0.08, 0);
+    this.tone(520, 1020, 0.16, 'triangle', 0.07, 0.06);
+  }
+
   playPack(): void {
     this.tone(523.25, 523.25, 0.11, 'triangle', 0.09, 0);
     this.tone(659.25, 659.25, 0.12, 'triangle', 0.09, 0.06);

@@ -100,6 +100,7 @@ export interface CrateSpec {
   row: number;
   col: number;
   fruit: FruitType;
+  hidden?: boolean;
 }
 
 export interface BlockerSpec {
@@ -131,6 +132,7 @@ export interface RuntimeCrate {
   row: number;
   col: number;
   fruit: FruitType;
+  hidden: boolean;
   source: 'board' | 'chute';
   chuteIndex?: number;
 }
@@ -206,12 +208,50 @@ export type MoveResult =
       exitDir: Direction;
       pack: PackEvent | null;
       spawned: SpawnEvent[];
+      revealedIds: number[];
       traySnapshot: TrayItem[];
       status: GameStatus;
     }
   | {
       ok: false;
       reason: 'not-playing' | 'missing-crate' | 'blocked';
+    };
+
+export interface GameSnapshot {
+  crates: RuntimeCrate[];
+  grid: (CellOccupant | null)[][];
+  chutes: RuntimeChute[];
+  tray: TrayItem[];
+  removedMask: bigint;
+  packedBoxes: number;
+  taps: number;
+  peakTrayAfter: number;
+  status: GameStatus;
+}
+
+export interface MagnetPulledItem {
+  id: number;
+  source: 'board' | 'chute';
+  row: number;
+  col: number;
+  wasHidden?: boolean;
+}
+
+export type MagnetResult =
+  | {
+      ok: true;
+      fruit: FruitType;
+      trayCrateIds: number[];
+      pulled: MagnetPulledItem[];
+      anchorSlotIndex: number;
+      spawned: SpawnEvent[];
+      revealedIds: number[];
+      traySnapshot: TrayItem[];
+      status: GameStatus;
+    }
+  | {
+      ok: false;
+      reason: 'not-playing' | 'no-target';
     };
 
 export interface ValidationResult {

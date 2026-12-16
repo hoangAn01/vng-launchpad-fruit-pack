@@ -8,6 +8,7 @@ export interface EndlessConfig {
   targetWinRate: number;
   spreadBias: number;
   candidates: number;
+  hiddenCount: number;
 }
 
 export interface GeneratedLevelResult {
@@ -22,8 +23,9 @@ export interface GeneratedLevelResult {
 
 export function getEndlessConfig(stage: number): EndlessConfig {
   const s = Math.max(6, Math.floor(stage));
+  const hiddenCount = s <= 7 ? 0 : s <= 10 ? 2 : s <= 13 ? 3 : 4;
   if (s === 6) {
-    return { stage: s, fruitCount: 5, targetWinRate: 20, spreadBias: 0.62, candidates: 5 };
+    return { stage: s, fruitCount: 5, targetWinRate: 20, spreadBias: 0.62, candidates: 5, hiddenCount };
   }
   if (s <= 9) {
     return {
@@ -32,6 +34,7 @@ export function getEndlessConfig(stage: number): EndlessConfig {
       targetWinRate: 16 - (s - 7) * 2,
       spreadBias: 0.72,
       candidates: 5,
+      hiddenCount,
     };
   }
   if (s <= 12) {
@@ -41,6 +44,7 @@ export function getEndlessConfig(stage: number): EndlessConfig {
       targetWinRate: 10 - (s - 10),
       spreadBias: 0.8,
       candidates: 5,
+      hiddenCount,
     };
   }
   return {
@@ -49,6 +53,7 @@ export function getEndlessConfig(stage: number): EndlessConfig {
     targetWinRate: Math.max(4, 8 - Math.floor((s - 13) / 3)),
     spreadBias: 0.88,
     candidates: 5,
+    hiddenCount,
   };
 }
 
@@ -299,11 +304,48 @@ function buildCandidate(
     }
   }
 
-  const crates: CrateSpec[] = crateSlots.map((slot, i) => ({
-    row: slot.row,
-    col: slot.col,
-    fruit: activeFruits[assignedFruit[i]],
-  }));
+  // Phase 3: Mark mystery (?) crates (Lv 8+) only where an orthogonal neighbor precedes it in order
+  const hiddenFlags = new Uint8Array(boardCount);
+  let hiddenPlaced = 0;
+  if (cfg.hiddenCount > 0) {
+    const orderPos = new Int16Array(totalCrates);
+    for (let i = 0; i < order.length; i++) {
+      orderPos[order[i]] = i;
+    }
+
+    const eligibleHidden: number[] = [];
+    for (let id = 0; id < boardCount; id++) {
+      if (orderPos[id] < 3) continue;
+      let hasEarlierNeighbor = false;
+      for (let adj = 0; adj < totalCrates; adj++) {
+        if (adj === id) continue;
+        const dist = Math.abs(slotRow[id] - slotRow[adj]) + Math.abs(slotCol[id] - slotCol[adj]);
+        if (dist === 1 && orderPos[adj] < orderPos[id]) {
+          hasEarlierNeighbor = true;
+          break;
+        }
+      }
+      if (hasEarlierNeighbor) {
+        eligibleHidden.push(id);
+      }
+    }
+
+    for (let i = eligibleHidden.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [eligibleHidden[i], eligibleHidden[j]] = [eligibleHidden[j], eligibleHidden[i]];
+    }
+    const targetHidden = Math.min(cfg.hiddenCount, eligibleHidden.length);
+    for (let i = 0; i < targetHidden; i++) {
+      hiddenFlags[eligibleHidden[i]] = 1;
+      hiddenPlaced++;
+    }
+  }
+
+  const crates: CrateSpec[] = crateSlots.map((slot, i) =>
+    hiddenFlags[i]
+      ? { row: slot.row, col: slot.col, fruit: activeFruits[assignedFruit[i]], hidden: true }
+      : { row: slot.row, col: slot.col, fruit: activeFruits[assignedFruit[i]] }
+  );
 
   const levelChutes: ChuteSpec[] = chutes.map((ch, ci) => ({
     row: ch.row,
@@ -315,7 +357,10 @@ function buildCandidate(
   const level: LevelData = {
     id: `endless-${stage}`,
     name: tpl.name,
-    subtitle: `Seed #${seed >>> 0} · ${actualFruitCount} fruits`,
+    subtitle:
+      hiddenPlaced > 0
+        ? `Seed #${seed >>> 0} · ${actualFruitCount} fruits · ${hiddenPlaced} ?`
+        : `Seed #${seed >>> 0} · ${actualFruitCount} fruits`,
     rows,
     cols,
     traySize,

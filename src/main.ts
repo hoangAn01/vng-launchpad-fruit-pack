@@ -1,11 +1,19 @@
 import './style.css';
 import { AssetManager } from './game/assets';
 import { GeneratedLevelResult, generateEndlessLevel } from './game/generator';
-import { createGameState, applyTap, getRemainingTotal, validateLevel } from './game/logic';
+import {
+  applyMagnet,
+  applyTap,
+  createGameState,
+  getRemainingTotal,
+  restoreSnapshot,
+  snapshotState,
+  validateLevel,
+} from './game/logic';
 import { FruitPackScene } from './game/scene';
 import { findSafeMoveFromState, solveLevel } from './game/solver';
 import { SoundFX } from './game/sound';
-import { GameState, LevelData } from './game/types';
+import { GameSnapshot, GameState, LevelData } from './game/types';
 
 type PlayMode = 'campaign' | 'endless' | 'custom';
 
@@ -17,6 +25,18 @@ const INFINITY_ICON_SVG =
   '<svg class="icon-infinity" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.6 9.5 C8.6 8.3 7.5 7.8 6.2 7.8 C3.8 7.8 2 9.7 2 12 C2 14.3 3.8 16.2 6.2 16.2 C8.2 16.2 9.7 15.1 12 12 C14.3 8.9 15.8 7.8 17.8 7.8 C20.2 7.8 22 9.7 22 12 C22 14.3 20.2 16.2 17.8 16.2 C16.5 16.2 15.4 15.7 14.4 14.5"/></svg>';
 const LOCK_ICON_SVG =
   '<svg class="icon-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+const RESTART_ICON_SVG =
+  '<svg class="icon-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>';
+const SOUND_ON_ICON_SVG =
+  '<svg class="icon-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a9.5 9.5 0 0 1 0 14"/></svg>';
+const SOUND_OFF_ICON_SVG =
+  '<svg class="icon-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>';
+const SOLVER_ICON_SVG =
+  '<svg class="icon-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="9" cy="7" r="2.2" fill="currentColor"/><circle cx="15" cy="12" r="2.2" fill="currentColor"/><circle cx="10" cy="17" r="2.2" fill="currentColor"/></svg>';
+const UNDO_ICON_SVG =
+  '<svg class="icon-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>';
+const MAGNET_ICON_SVG =
+  '<svg class="icon-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v7a6 6 0 0 0 12 0V4"/><path d="M4 4h4"/><path d="M16 4h4"/><path d="M6 8h0.01"/><path d="M18 8h0.01"/></svg>';
 
 const mountEl = document.getElementById('canvas-mount')!;
 const levelPillsEl = document.getElementById('level-pills')!;
@@ -39,6 +59,12 @@ const btnModalReplay = document.getElementById('btn-modal-replay') as HTMLButton
 const btnRestart = document.getElementById('btn-restart') as HTMLButtonElement;
 const btnMute = document.getElementById('btn-mute') as HTMLButtonElement;
 const btnSolver = document.getElementById('btn-solver') as HTMLButtonElement;
+const btnUndo = document.getElementById('btn-undo') as HTMLButtonElement;
+const btnMagnet = document.getElementById('btn-magnet') as HTMLButtonElement;
+const iconUndoEl = document.getElementById('icon-undo')!;
+const iconMagnetEl = document.getElementById('icon-magnet')!;
+const badgeUndoEl = document.getElementById('badge-undo')!;
+const badgeMagnetEl = document.getElementById('badge-magnet')!;
 
 const drawerEl = document.getElementById('solver-drawer')!;
 const btnCloseDrawer = document.getElementById('btn-close-drawer') as HTMLButtonElement;
@@ -129,13 +155,27 @@ let endlessVariant = 0;
 let activeEndlessMeta: GeneratedLevelResult | null = null;
 let modalTimer: number | null = null;
 let toastTimer: number | null = null;
+let undoStack: { snapshot: GameSnapshot; crateId: number }[] = [];
+let undoCharges = 3;
+let magnetCharges = 1;
 
 const scene = new FruitPackScene(mountEl, assets, sound, {
   onCrateTap: (crateId) => handleTap(crateId),
 });
 
 function updateMuteLabel(): void {
-  btnMute.textContent = sound.isMuted() ? 'Muted' : 'Sound On';
+  const muted = sound.isMuted();
+  btnMute.innerHTML = muted ? SOUND_OFF_ICON_SVG : SOUND_ON_ICON_SVG;
+  btnMute.title = muted ? 'Sound Off (click to unmute)' : 'Sound On (click to mute)';
+  btnMute.setAttribute('aria-label', muted ? 'Unmute sound' : 'Mute sound');
+}
+
+function updateBoosterUi(): void {
+  badgeUndoEl.textContent = String(undoCharges);
+  badgeMagnetEl.textContent = String(magnetCharges);
+  const playing = Boolean(gameState && gameState.status === 'playing');
+  btnUndo.disabled = !playing || undoCharges <= 0 || undoStack.length === 0;
+  btnMagnet.disabled = !playing || magnetCharges <= 0 || !gameState || getRemainingTotal(gameState) === 0;
 }
 
 function updateUnlockButton(): void {
@@ -322,6 +362,7 @@ function showEndModal(): void {
 
 function handleTap(crateId: number): void {
   if (!gameState || gameState.status !== 'playing') return;
+  const preTapSnapshot = snapshotState(gameState);
   const result = applyTap(gameState, crateId);
   if (!result.ok) {
     if (result.reason === 'blocked') {
@@ -330,11 +371,48 @@ function handleTap(crateId: number): void {
     return;
   }
 
+  if (result.pack === null) {
+    undoStack.push({ snapshot: preTapSnapshot, crateId });
+  } else {
+    undoStack = [];
+  }
+
   scene.animateMove(result, gameState);
   updateHud();
+  updateBoosterUi();
 
   if (result.status === 'won') {
     modalTimer = window.setTimeout(() => showEndModal(), 680);
+  } else if (result.status === 'lost' || result.status === 'deadlock') {
+    modalTimer = window.setTimeout(() => showEndModal(), 340);
+  }
+}
+
+function handleUndo(): void {
+  if (!gameState || !activeLevelData || gameState.status !== 'playing') return;
+  if (undoCharges <= 0 || undoStack.length === 0) return;
+
+  const entry = undoStack.pop()!;
+  undoCharges -= 1;
+  gameState = restoreSnapshot(activeLevelData, entry.snapshot);
+  scene.animateUndo(gameState, entry.crateId);
+  updateHud();
+  updateBoosterUi();
+}
+
+function handleMagnet(): void {
+  if (!gameState || gameState.status !== 'playing' || magnetCharges <= 0) return;
+  const result = applyMagnet(gameState);
+  if (!result.ok) return;
+
+  magnetCharges -= 1;
+  undoStack = [];
+  scene.animateMagnet(result, gameState);
+  updateHud();
+  updateBoosterUi();
+
+  if (result.status === 'won') {
+    modalTimer = window.setTimeout(() => showEndModal(), 740);
   } else if (result.status === 'lost' || result.status === 'deadlock') {
     modalTimer = window.setTimeout(() => showEndModal(), 340);
   }
@@ -375,9 +453,13 @@ function startLevel(level: LevelData, nextMode: PlayMode): void {
   mode = nextMode;
   activeLevelData = level;
   gameState = createGameState(level);
+  undoStack = [];
+  undoCharges = 3;
+  magnetCharges = nextMode === 'endless' ? 2 : 1;
   scene.loadState(gameState);
   renderLevelPills();
   updateHud();
+  updateBoosterUi();
   jsonEditorEl.value = JSON.stringify(level, null, 2);
   jsonStatusEl.textContent =
     nextMode === 'custom' ? 'Custom loaded' : nextMode === 'endless' ? `Endless Lv ${endlessStage}` : 'Synced';
@@ -408,6 +490,8 @@ function restartCurrent(): void {
 
 // Event bindings
 btnRestart.addEventListener('click', restartCurrent);
+btnUndo.addEventListener('click', handleUndo);
+btnMagnet.addEventListener('click', handleMagnet);
 
 btnMute.addEventListener('click', () => {
   sound.setMuted(!sound.isMuted());
@@ -516,6 +600,10 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.key === 'r' || e.key === 'R') {
     restartCurrent();
+  } else if (e.key === 'z' || e.key === 'Z') {
+    handleUndo();
+  } else if (e.key === 'm' || e.key === 'M') {
+    handleMagnet();
   } else if ((e.key === 'Enter' || e.key === ' ') && !endModalEl.classList.contains('hidden')) {
     e.preventDefault();
     btnModalPrimary.click();
@@ -523,8 +611,13 @@ window.addEventListener('keydown', (e) => {
 });
 
 async function bootstrap(): Promise<void> {
+  btnRestart.innerHTML = RESTART_ICON_SVG;
+  btnSolver.innerHTML = SOLVER_ICON_SVG;
+  iconUndoEl.innerHTML = UNDO_ICON_SVG;
+  iconMagnetEl.innerHTML = MAGNET_ICON_SVG;
   updateMuteLabel();
   updateUnlockButton();
+  updateBoosterUi();
   const base = import.meta.env.BASE_URL;
 
   try {

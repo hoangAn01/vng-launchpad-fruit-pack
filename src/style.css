@@ -281,10 +281,107 @@ body,
   background: #f5ebd9;
 }
 
+.btn-icon-sq {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+}
+
+.icon-ui {
+  width: 18px;
+  height: 18px;
+  display: block;
+  flex-shrink: 0;
+}
+
+/* Bottom booster dock */
+.booster-dock {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+
+.booster-btn {
+  position: relative;
+  width: 54px;
+  height: 54px;
+  border-radius: 16px;
+  border: 2px solid #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: #ffffff;
+  box-shadow: 0 6px 16px rgba(59, 42, 26, 0.2), inset 0 -3px 0 rgba(0, 0, 0, 0.14);
+  transition: transform 0.12s ease, opacity 0.15s ease;
+}
+
+.booster-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+}
+
+.booster-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.booster-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
+}
+
+.booster-undo {
+  background: linear-gradient(180deg, #38bdf8, #0284c7);
+}
+
+.booster-magnet {
+  background: linear-gradient(180deg, #f97316, #dc2626);
+}
+
+.booster-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.booster-icon .icon-ui {
+  width: 26px;
+  height: 26px;
+}
+
+.booster-badge {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #e11d48;
+  color: #ffffff;
+  border: 2px solid #fffaf0;
+  font-size: 11px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Bottom onboarding hint */
 .bottom-hint {
   position: absolute;
-  bottom: 14px;
+  bottom: 84px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 9;
@@ -557,6 +654,38 @@ body,
 
   .btn {
     padding: 6px 10px;
+    font-size: 12px;
+  }
+
+  .btn-icon-sq {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+  }
+
+  .icon-ui {
+    width: 16px;
+    height: 16px;
+  }
+
+  .booster-dock {
+    bottom: 12px;
+    gap: 12px;
+  }
+
+  .booster-btn {
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+  }
+
+  .booster-icon .icon-ui {
+    width: 22px;
+    height: 22px;
+  }
+
+  .bottom-hint {
+    bottom: 72px;
     font-size: 12px;
   }
 

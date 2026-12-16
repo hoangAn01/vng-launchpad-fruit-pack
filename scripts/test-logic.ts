@@ -3,12 +3,15 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { generateEndlessLevel } from '../src/game/generator';
 import {
+  applyMagnet,
   applyTap,
   applyTapAtCell,
   createGameState,
   getExitRoute,
   getUnblockedCrates,
   isCrateUnblocked,
+  restoreSnapshot,
+  snapshotState,
   validateLevel,
 } from '../src/game/logic';
 import { findSafeMoveFromState, solveLevel } from '../src/game/solver';
@@ -432,6 +435,13 @@ runTest('Endless generator produces 50 valid, deterministic, replayable levels (
     if (stage === 10) assert.equal(res.fruitCount, 7);
     if (stage >= 13) assert.equal(res.fruitCount, 7);
 
+    const hiddenCount = res.level.crates.filter((c) => c.hidden).length;
+    if (stage <= 7) {
+      assert.equal(hiddenCount, 0, `Stage ${stage} should have 0 hidden crates`);
+    } else {
+      assert.ok(hiddenCount >= 2, `Stage ${stage} should have >= 2 hidden crates (got ${hiddenCount})`);
+    }
+
     const state = createGameState(res.level);
     for (const id of res.guaranteedSolution) {
       const mv = applyTap(state, id);
@@ -442,6 +452,146 @@ runTest('Endless generator produces 50 valid, deterministic, replayable levels (
   const elapsedMs = Math.round(performance.now() - t0);
   console.log(`  Generated & replayed 50 Endless levels in ${elapsedMs}ms (${(elapsedMs / 50).toFixed(1)}ms/level)`);
   assert.ok(elapsedMs < 3000, `50-level generation took ${elapsedMs}ms (>= 3000ms)`);
+});
+
+runTest('Mystery (?) crates block tapping until orthogonal neighbor leaves (no chain reveal) & solver handles them', () => {
+  const mysteryLevel: LevelData = {
+    id: 't-mystery',
+    name: 'Mystery',
+    rows: 2,
+    cols: 3,
+    crates: [
+      { row: 0, col: 0, fruit: 'strawberry' },
+      { row: 0, col: 1, fruit: 'strawberry', hidden: true },
+      { row: 0, col: 2, fruit: 'strawberry', hidden: true },
+    ],
+  };
+
+  const state = createGameState(mysteryLevel);
+  assert.equal(isCrateUnblocked(state, 1), false);
+  assert.equal(isCrateUnblocked(state, 2), false);
+  assert.deepEqual(
+    getUnblockedCrates(state).map((c) => c.id),
+    [0]
+  );
+
+  const blockedAttempt = applyTap(state, 1);
+  assert.equal(blockedAttempt.ok, false);
+
+  // Removing crate 0 reveals crate 1 only (no chain reveal to crate 2)
+  const r1 = applyTap(state, 0);
+  assert.equal(r1.ok, true);
+  if (r1.ok) {
+    assert.deepEqual(r1.revealedIds, [1]);
+  }
+  assert.equal(state.crates.get(1)?.hidden, false);
+  assert.equal(state.crates.get(2)?.hidden, true);
+  assert.equal(isCrateUnblocked(state, 1), true);
+  assert.equal(isCrateUnblocked(state, 2), false);
+
+  const r2 = applyTap(state, 1);
+  assert.equal(r2.ok, true);
+  if (r2.ok) {
+    assert.deepEqual(r2.revealedIds, [2]);
+  }
+  assert.equal(applyTap(state, 2).ok, true);
+  assert.equal(state.status, 'won');
+
+  // Solver detects unrevealable mystery crate isolated by blockers
+  const deadMystery: LevelData = {
+    id: 't-mystery-dead',
+    name: 'DeadMystery',
+    rows: 3,
+    cols: 3,
+    blockers: [
+      { row: 0, col: 1 },
+      { row: 1, col: 0 },
+      { row: 1, col: 2 },
+      { row: 2, col: 1 },
+    ],
+    crates: [
+      { row: 1, col: 1, fruit: 'strawberry', hidden: true },
+      { row: 0, col: 0, fruit: 'strawberry' },
+      { row: 2, col: 2, fruit: 'strawberry' },
+    ],
+  };
+  assert.equal(solveLevel(deadMystery, { rollouts: 50 }).solvable, false);
+  assert.equal(solveLevel(mysteryLevel, { rollouts: 50 }).solvable, true);
+});
+
+runTest('Undo snapshot restores tapped crate, tray, chute queue, and re-hides revealed (?) crate', () => {
+  const level: LevelData = {
+    id: 't-undo',
+    name: 'Undo',
+    rows: 2,
+    cols: 3,
+    chutes: [{ row: 0, col: 0, dir: 'right', queue: ['banana'] }],
+    crates: [
+      { row: 0, col: 1, fruit: 'strawberry' },
+      { row: 0, col: 2, fruit: 'banana', hidden: true },
+      { row: 1, col: 0, fruit: 'strawberry' },
+      { row: 1, col: 1, fruit: 'strawberry' },
+      { row: 1, col: 2, fruit: 'banana' },
+    ],
+  };
+
+  let state = createGameState(level);
+  const snap = snapshotState(state);
+  const r1 = applyTap(state, 0);
+  assert.equal(r1.ok, true);
+  assert.equal(state.tray.length, 1);
+  assert.equal(state.crates.get(1)?.hidden, false);
+  assert.equal(state.chutes[0].queue.length, 0);
+
+  state = restoreSnapshot(level, snap);
+  assert.equal(state.tray.length, 0);
+  assert.equal(state.crates.get(0)?.row, 0);
+  assert.equal(state.crates.get(1)?.hidden, true);
+  assert.equal(state.chutes[0].queue.length, 1);
+});
+
+runTest('Magnet packs matching fruit from tray + trapped board + chute and reveals adjacent (?) crate', () => {
+  const level: LevelData = {
+    id: 't-magnet',
+    name: 'Magnet',
+    rows: 3,
+    cols: 4,
+    blockers: [
+      { row: 0, col: 1 },
+      { row: 1, col: 0 },
+      { row: 2, col: 1 },
+    ],
+    chutes: [{ row: 0, col: 3, dir: 'down', queue: ['strawberry'] }],
+    crates: [
+      { row: 0, col: 0, fruit: 'strawberry' },
+      { row: 1, col: 1, fruit: 'strawberry' }, // completely trapped by blockers & (1,2)
+      { row: 1, col: 2, fruit: 'banana', hidden: true }, // adjacent to (1,1), reveals on Magnet pull!
+      { row: 1, col: 3, fruit: 'banana' },
+      { row: 2, col: 3, fruit: 'banana' },
+    ],
+  };
+
+  const state = createGameState(level);
+  assert.equal(applyTap(state, 0).ok, true);
+  const mag = applyMagnet(state);
+  assert.equal(mag.ok, true);
+  if (mag.ok) {
+    assert.equal(mag.fruit, 'strawberry');
+    assert.deepEqual(mag.trayCrateIds, [0]);
+    assert.equal(mag.pulled.length, 2);
+    assert.equal(mag.pulled[0].id, 1);
+    assert.equal(mag.pulled[0].source, 'board');
+    assert.equal(mag.pulled[1].source, 'chute');
+    assert.deepEqual(mag.revealedIds, [2]);
+  }
+  assert.equal(state.packedBoxes, 1);
+  assert.equal(state.tray.length, 0);
+  assert.equal(state.crates.get(2)?.hidden, false);
+
+  assert.equal(applyTap(state, 3).ok, true);
+  assert.equal(applyTap(state, 4).ok, true);
+  assert.equal(applyTap(state, 2).ok, true);
+  assert.equal(state.status, 'won');
 });
 
 console.log('\nAll logic and solver tests passed.');

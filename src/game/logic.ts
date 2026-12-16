@@ -6,9 +6,12 @@ import {
   ExitRoute,
   FRUIT_TYPES,
   FruitType,
+  GameSnapshot,
   GameState,
   GridPos,
   LevelData,
+  MagnetPulledItem,
+  MagnetResult,
   MoveResult,
   PackEvent,
   RuntimeChute,
@@ -159,6 +162,9 @@ export function validateLevel(raw: unknown): ValidationResult {
       const f = cr.fruit as FruitType;
       fruitCounts[f] = (fruitCounts[f] ?? 0) + 1;
     }
+    if (cr.hidden !== undefined && typeof cr.hidden !== 'boolean') {
+      errors.push(`Crate #${idx} "hidden" must be a boolean.`);
+    }
     const key = posKey(cr.row, cr.col);
     if (occupied.has(key)) {
       errors.push(`Cell (${cr.row}, ${cr.col}) is occupied twice (crate #${idx} vs ${occupied.get(key)}).`);
@@ -236,6 +242,7 @@ export function createGameState(level: LevelData): GameState {
       row: spec.row,
       col: spec.col,
       fruit: spec.fruit,
+      hidden: Boolean(spec.hidden),
       source: 'board',
     };
     crates.set(crate.id, crate);
@@ -253,6 +260,7 @@ export function createGameState(level: LevelData): GameState {
       row: spawnRow,
       col: spawnCol,
       fruit,
+      hidden: false,
       source: 'chute',
       chuteIndex: index,
     }));
@@ -372,11 +380,12 @@ export function getExitRoute(state: GameState, crate: RuntimeCrate): ExitRoute |
 
 export function isCrateUnblocked(state: GameState, crateId: number): boolean {
   const crate = state.crates.get(crateId);
-  if (!crate) return false;
+  if (!crate || crate.hidden) return false;
   return getExitRoute(state, crate) !== null;
 }
 
 export function getExitPathCells(state: GameState, crate: RuntimeCrate): GridPos[] {
+  if (crate.hidden) return [];
   return getExitRoute(state, crate)?.path ?? [];
 }
 
@@ -428,10 +437,27 @@ export function getUnblockedCrates(state: GameState): RuntimeCrate[] {
   const result: RuntimeCrate[] = [];
   for (const id of accessibleIds) {
     const cr = crates.get(id);
-    if (cr) result.push(cr);
+    if (cr && !cr.hidden) result.push(cr);
   }
   result.sort((a, b) => a.id - b.id);
   return result;
+}
+
+function revealAdjacentHidden(state: GameState, row: number, col: number, seen: Set<number>): void {
+  for (const dir of DIRECTIONS) {
+    const [dr, dc] = DIR_DELTA[dir];
+    const nr = row + dr;
+    const nc = col + dc;
+    if (nr < 0 || nr >= state.rows || nc < 0 || nc >= state.cols) continue;
+    const occ = state.grid[nr][nc];
+    if (occ?.kind === 'crate') {
+      const neighbor = state.crates.get(occ.id);
+      if (neighbor && neighbor.hidden) {
+        neighbor.hidden = false;
+        seen.add(neighbor.id);
+      }
+    }
+  }
 }
 
 export function applyTap(state: GameState, crateId: number): MoveResult {
@@ -442,6 +468,9 @@ export function applyTap(state: GameState, crateId: number): MoveResult {
   const crate = state.crates.get(crateId);
   if (!crate) {
     return { ok: false, reason: 'missing-crate' };
+  }
+  if (crate.hidden) {
+    return { ok: false, reason: 'blocked' };
   }
 
   const route = getExitRoute(state, crate);
@@ -455,6 +484,11 @@ export function applyTap(state: GameState, crateId: number): MoveResult {
   state.grid[crate.row][crate.col] = null;
   state.crates.delete(crate.id);
   state.removedMask |= 1n << BigInt(crate.id);
+
+  // Reveal orthogonally adjacent mystery (?) crates before flushing chutes
+  const revealedSet = new Set<number>();
+  revealAdjacentHidden(state, crate.row, crate.col, revealedSet);
+  const revealedIds = Array.from(revealedSet).sort((a, b) => a - b);
 
   // Flush chutes immediately if spawn cell cleared
   const spawned = flushChutes(state);
@@ -513,6 +547,197 @@ export function applyTap(state: GameState, crateId: number): MoveResult {
     exitDir: route.exitDir,
     pack,
     spawned,
+    revealedIds,
+    traySnapshot: state.tray.map((item) => ({ ...item })),
+    status: state.status,
+  };
+}
+
+export function snapshotState(state: GameState): GameSnapshot {
+  return {
+    crates: Array.from(state.crates.values()).map((c) => ({ ...c })),
+    grid: state.grid.map((row) => row.map((cell) => (cell ? { ...cell } : null))),
+    chutes: state.chutes.map((ch) => ({
+      ...ch,
+      queue: ch.queue.map((q) => ({ ...q })),
+    })),
+    tray: state.tray.map((item) => ({ ...item })),
+    removedMask: state.removedMask,
+    packedBoxes: state.packedBoxes,
+    taps: state.taps,
+    peakTrayAfter: state.peakTrayAfter,
+    status: state.status,
+  };
+}
+
+export function restoreSnapshot(level: LevelData, snap: GameSnapshot): GameState {
+  const crates = new Map<number, RuntimeCrate>();
+  for (const c of snap.crates) {
+    crates.set(c.id, { ...c });
+  }
+  return {
+    level,
+    rows: level.rows,
+    cols: level.cols,
+    traySize: level.traySize ?? 7,
+    crates,
+    grid: snap.grid.map((row) => row.map((cell) => (cell ? { ...cell } : null))),
+    chutes: snap.chutes.map((ch) => ({
+      ...ch,
+      queue: ch.queue.map((q) => ({ ...q })),
+    })),
+    tray: snap.tray.map((item) => ({ ...item })),
+    removedMask: snap.removedMask,
+    totalCrates: crates.size + snap.chutes.reduce((s, ch) => s + ch.queue.length, 0) + snap.packedBoxes * 3 + snap.tray.length,
+    packedBoxes: snap.packedBoxes,
+    taps: snap.taps,
+    peakTrayAfter: snap.peakTrayAfter,
+    status: snap.status,
+  };
+}
+
+export function applyMagnet(state: GameState): MagnetResult {
+  if (state.status !== 'playing') {
+    return { ok: false, reason: 'not-playing' };
+  }
+  if (getRemainingTotal(state) === 0) {
+    return { ok: false, reason: 'no-target' };
+  }
+
+  let targetFruit: FruitType | null = null;
+  if (state.tray.length > 0) {
+    const counts = new Map<FruitType, { count: number; firstIdx: number }>();
+    state.tray.forEach((item, idx) => {
+      const prev = counts.get(item.fruit);
+      if (prev) prev.count += 1;
+      else counts.set(item.fruit, { count: 1, firstIdx: idx });
+    });
+    let bestCount = -1;
+    let bestIdx = Infinity;
+    for (const [f, info] of counts.entries()) {
+      if (info.count > bestCount || (info.count === bestCount && info.firstIdx < bestIdx)) {
+        bestCount = info.count;
+        bestIdx = info.firstIdx;
+        targetFruit = f;
+      }
+    }
+  } else {
+    const firstOpen = getUnblockedCrates(state)[0];
+    if (firstOpen) {
+      targetFruit = firstOpen.fruit;
+    } else {
+      const anyBoard = state.crates.values().next().value;
+      targetFruit = anyBoard?.fruit ?? state.chutes.find((c) => c.queue.length > 0)?.queue[0]?.fruit ?? null;
+    }
+  }
+
+  if (!targetFruit) {
+    return { ok: false, reason: 'no-target' };
+  }
+
+  const trayMatches: { id: number; index: number }[] = [];
+  state.tray.forEach((item, idx) => {
+    if (item.fruit === targetFruit) {
+      trayMatches.push({ id: item.id, index: idx });
+    }
+  });
+  const need = Math.max(0, 3 - trayMatches.length);
+  const anchorSlotIndex =
+    trayMatches.length > 0 ? trayMatches[0].index : Math.floor(state.traySize / 2);
+
+  const unblockedSet = new Set(getUnblockedCrates(state).map((c) => c.id));
+  const visibleBoard: RuntimeCrate[] = [];
+  const hiddenBoard: RuntimeCrate[] = [];
+  for (const c of state.crates.values()) {
+    if (c.fruit !== targetFruit) continue;
+    if (c.hidden) hiddenBoard.push(c);
+    else visibleBoard.push(c);
+  }
+
+  // Prefer trapped visible crates first, then accessible visible crates, then hidden crates
+  visibleBoard.sort((a, b) => {
+    const aOpen = unblockedSet.has(a.id) ? 1 : 0;
+    const bOpen = unblockedSet.has(b.id) ? 1 : 0;
+    if (aOpen !== bOpen) return aOpen - bOpen;
+    return a.id - b.id;
+  });
+  hiddenBoard.sort((a, b) => a.id - b.id);
+
+  const pulled: MagnetPulledItem[] = [];
+  const revealedSet = new Set<number>();
+
+  const takeBoardCrate = (c: RuntimeCrate): void => {
+    pulled.push({
+      id: c.id,
+      source: 'board',
+      row: c.row,
+      col: c.col,
+      wasHidden: c.hidden,
+    });
+    state.grid[c.row][c.col] = null;
+    state.crates.delete(c.id);
+    state.removedMask |= 1n << BigInt(c.id);
+    revealAdjacentHidden(state, c.row, c.col, revealedSet);
+  };
+
+  for (const c of visibleBoard) {
+    if (pulled.length >= need) break;
+    takeBoardCrate(c);
+  }
+  for (const c of hiddenBoard) {
+    if (pulled.length >= need) break;
+    takeBoardCrate(c);
+  }
+  if (pulled.length < need) {
+    for (const ch of state.chutes) {
+      for (let i = 0; i < ch.queue.length && pulled.length < need; ) {
+        const q = ch.queue[i];
+        if (q.fruit === targetFruit) {
+          ch.queue.splice(i, 1);
+          state.removedMask |= 1n << BigInt(q.id);
+          pulled.push({
+            id: q.id,
+            source: 'chute',
+            row: ch.row,
+            col: ch.col,
+          });
+        } else {
+          i++;
+        }
+      }
+      if (pulled.length >= need) break;
+    }
+  }
+
+  // Filter any pulled crate IDs out of revealedSet just in case
+  for (const p of pulled) revealedSet.delete(p.id);
+  const revealedIds = Array.from(revealedSet).sort((a, b) => a - b);
+
+  // Remove matched tray items
+  const trayCrateIds = trayMatches.map((m) => m.id);
+  const removeSet = new Set(trayCrateIds);
+  state.tray = state.tray.filter((item) => !removeSet.has(item.id));
+  state.packedBoxes += 1;
+
+  // Flush chutes if spawn cells cleared
+  const spawned = flushChutes(state);
+
+  if (getRemainingTotal(state) === 0 && state.tray.length === 0) {
+    state.status = 'won';
+  } else if (state.tray.length >= state.traySize) {
+    state.status = 'lost';
+  } else if (getUnblockedCrates(state).length === 0) {
+    state.status = 'deadlock';
+  }
+
+  return {
+    ok: true,
+    fruit: targetFruit,
+    trayCrateIds,
+    pulled,
+    anchorSlotIndex,
+    spawned,
+    revealedIds,
     traySnapshot: state.tray.map((item) => ({ ...item })),
     status: state.status,
   };

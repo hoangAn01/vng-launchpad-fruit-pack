@@ -6,6 +6,8 @@ interface SolverCrate {
   row: number;
   col: number;
   fruitIdx: number;
+  initiallyHidden: boolean;
+  revealNeighborMask: bigint;
 }
 
 interface SolverChute {
@@ -56,6 +58,8 @@ function compileLevel(level: LevelData): CompiledLevel {
       row: spec.row,
       col: spec.col,
       fruitIdx: fruitIndex.get(spec.fruit)!,
+      initiallyHidden: Boolean(spec.hidden),
+      revealNeighborMask: 0n,
     });
     initialGrid[spec.row * cols + spec.col] = id;
   }
@@ -76,6 +80,8 @@ function compileLevel(level: LevelData): CompiledLevel {
         row: spawnRow,
         col: spawnCol,
         fruitIdx: fruitIndex.get(fruit)!,
+        initiallyHidden: false,
+        revealNeighborMask: 0n,
       });
       crateIds.push(id);
     }
@@ -109,6 +115,8 @@ function compileLevel(level: LevelData): CompiledLevel {
     crateMasks[i] = m;
     allMask |= m;
   }
+
+  populateRevealNeighborMasks(crates, crateMasks);
 
   return {
     rows,
@@ -154,7 +162,27 @@ function buildGridFromMask(compiled: CompiledLevel, mask: bigint, outGrid: Int16
   }
 }
 
-function getUnblockedIds(compiled: CompiledLevel, grid: Int16Array): number[] {
+function populateRevealNeighborMasks(crates: SolverCrate[], crateMasks: bigint[]): void {
+  for (let i = 0; i < crates.length; i++) {
+    if (!crates[i].initiallyHidden) continue;
+    let mask = 0n;
+    for (let j = 0; j < crates.length; j++) {
+      if (i === j) continue;
+      const dist = Math.abs(crates[i].row - crates[j].row) + Math.abs(crates[i].col - crates[j].col);
+      if (dist === 1) {
+        mask |= crateMasks[j];
+      }
+    }
+    crates[i].revealNeighborMask = mask;
+  }
+}
+
+function isSolverCrateHidden(compiled: CompiledLevel, id: number, mask: bigint): boolean {
+  const c = compiled.crates[id];
+  return c.initiallyHidden && (mask & c.revealNeighborMask) === 0n;
+}
+
+function getUnblockedIds(compiled: CompiledLevel, grid: Int16Array, mask: bigint): number[] {
   const { rows, cols, totalCrates } = compiled;
   const totalCells = rows * cols;
   const visited = new Uint8Array(totalCells);
@@ -222,7 +250,9 @@ function getUnblockedIds(compiled: CompiledLevel, grid: Int16Array): number[] {
 
   const ids: number[] = [];
   for (let id = 0; id < totalCrates; id++) {
-    if (seenCrate[id]) ids.push(id);
+    if (seenCrate[id] && !isSolverCrateHidden(compiled, id, mask)) {
+      ids.push(id);
+    }
   }
   return ids;
 }
@@ -293,7 +323,7 @@ export function solveLevel(level: LevelData, opts: SolveOptions = {}): SolveRepo
 
   const compiled = compileLevel(level);
   const gridBuf = new Int16Array(compiled.rows * compiled.cols);
-  const initialUnblocked = getUnblockedIds(compiled, compiled.initialGrid);
+  const initialUnblocked = getUnblockedIds(compiled, compiled.initialGrid, 0n);
 
   // 1. Fast feasibility DFS with BigInt bitmask memoization + dominant-move pruning
   const deadMemo = new Set<bigint>();
@@ -313,7 +343,7 @@ export function solveLevel(level: LevelData, opts: SolveOptions = {}): SolveRepo
     statesExplored++;
 
     buildGridFromMask(compiled, mask, gridBuf);
-    const candidates = getUnblockedIds(compiled, gridBuf);
+    const candidates = getUnblockedIds(compiled, gridBuf, mask);
     if (candidates.length === 0) {
       deadMemo.add(mask);
       return false;
@@ -411,7 +441,7 @@ export function solveLevel(level: LevelData, opts: SolveOptions = {}): SolveRepo
         }
 
         buildGridFromMask(compiled, mask, gridBuf);
-        const candidates = getUnblockedIds(compiled, gridBuf);
+        const candidates = getUnblockedIds(compiled, gridBuf, mask);
         if (candidates.length === 0) {
           peakMemo.set(mask, INF);
           return INF;
@@ -496,7 +526,7 @@ export function solveLevel(level: LevelData, opts: SolveOptions = {}): SolveRepo
 
     while (mask !== compiled.allMask) {
       buildGridFromMask(compiled, mask, gridBuf);
-      const candidates = getUnblockedIds(compiled, gridBuf);
+      const candidates = getUnblockedIds(compiled, gridBuf, mask);
       if (candidates.length === 0) break;
 
       const pick = candidates[Math.floor(rng() * candidates.length)];
@@ -569,7 +599,7 @@ export function quickEstimateWinRate(level: LevelData, rollouts = 150, seed = 42
 
     while (mask !== compiled.allMask) {
       buildGridFromMask(compiled, mask, gridBuf);
-      const candidates = getUnblockedIds(compiled, gridBuf);
+      const candidates = getUnblockedIds(compiled, gridBuf, mask);
       if (candidates.length === 0) break;
 
       const pick = candidates[Math.floor(rng() * candidates.length)];
@@ -629,7 +659,14 @@ export function findSafeMoveFromState(state: GameState, maxStates = 40_000): num
   for (const c of remainingBoard) {
     const localId = crates.length;
     localToOrig.push(c.id);
-    crates.push({ id: localId, row: c.row, col: c.col, fruitIdx: fruitIdxMap.get(c.fruit)! });
+    crates.push({
+      id: localId,
+      row: c.row,
+      col: c.col,
+      fruitIdx: fruitIdxMap.get(c.fruit)!,
+      initiallyHidden: c.hidden,
+      revealNeighborMask: 0n,
+    });
   }
 
   const blockerGrid = new Uint8Array(rows * cols);
@@ -653,6 +690,8 @@ export function findSafeMoveFromState(state: GameState, maxStates = 40_000): num
         row: ch.spawnRow,
         col: ch.spawnCol,
         fruitIdx: fruitIdxMap.get(q.fruit)!,
+        initiallyHidden: false,
+        revealNeighborMask: 0n,
       });
       crateIds.push(localId);
     }
@@ -670,6 +709,7 @@ export function findSafeMoveFromState(state: GameState, maxStates = 40_000): num
   const crateMasks = crates.map((_, i) => 1n << BigInt(i));
   let allMask = 0n;
   for (const m of crateMasks) allMask |= m;
+  populateRevealNeighborMasks(crates, crateMasks);
 
   const compiled: CompiledLevel = {
     rows,
@@ -695,7 +735,7 @@ export function findSafeMoveFromState(state: GameState, maxStates = 40_000): num
     explored++;
 
     buildGridFromMask(compiled, mask, gridBuf);
-    const candidates = getUnblockedIds(compiled, gridBuf);
+    const candidates = getUnblockedIds(compiled, gridBuf, mask);
     if (candidates.length === 0) {
       dead.add(mask);
       return null;

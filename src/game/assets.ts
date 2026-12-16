@@ -259,6 +259,7 @@ export class AssetManager {
   private boxLabelTextures = new Map<FruitType, THREE.CanvasTexture>();
   private packedSpriteTextures = new Map<FruitType, THREE.CanvasTexture>();
   private chuteBadgeCache = new Map<string, THREE.CanvasTexture>();
+  private mysteryFaceTexture: THREE.CanvasTexture | null = null;
   private loaded = false;
 
   async loadAll(): Promise<void> {
@@ -534,6 +535,77 @@ export class AssetManager {
     const tex = toTexture(canvas);
     this.packedSpriteTextures.set(fruit, tex);
     return tex;
+  }
+
+  getMysteryFaceTexture(): THREE.CanvasTexture {
+    if (this.mysteryFaceTexture) return this.mysteryFaceTexture;
+
+    const [canvas, ctx] = makeCanvas(256, 256);
+
+    // Warm sealed wooden crate base
+    ctx.fillStyle = '#c07d3e';
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Subtle horizontal plank lines
+    ctx.strokeStyle = 'rgba(92, 51, 18, 0.28)';
+    ctx.lineWidth = 4;
+    for (const py of [76, 128, 180]) {
+      ctx.beginPath();
+      ctx.moveTo(22, py);
+      ctx.lineTo(234, py);
+      ctx.stroke();
+    }
+
+    // Outer raised wooden frame
+    ctx.strokeStyle = '#8a5223';
+    ctx.lineWidth = 22;
+    drawRoundedRect(ctx, 11, 11, 234, 234, 22);
+    ctx.stroke();
+
+    // Inner bevel highlight
+    ctx.strokeStyle = 'rgba(255, 228, 192, 0.36)';
+    ctx.lineWidth = 5;
+    drawRoundedRect(ctx, 24, 24, 208, 208, 14);
+    ctx.stroke();
+
+    // 4 corner nails
+    ctx.fillStyle = '#5c3718';
+    for (const [nx, ny] of [
+      [26, 26],
+      [230, 26],
+      [26, 230],
+      [230, 230],
+    ]) {
+      ctx.beginPath();
+      ctx.arc(nx, ny, 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Bold cream-white "?" centered with drop shadow
+    ctx.font = '900 144px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(66, 36, 12, 0.45)';
+    ctx.fillText('?', 132, 138);
+    ctx.fillStyle = '#fff9ee';
+    ctx.fillText('?', 128, 132);
+
+    const tex = toTexture(canvas);
+    this.mysteryFaceTexture = tex;
+    return tex;
+  }
+
+  createMysteryCover(): THREE.Mesh {
+    const mat = new THREE.MeshStandardMaterial({
+      map: this.getMysteryFaceTexture(),
+      roughness: 0.78,
+      flatShading: true,
+    });
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.72, 0.84), mat);
+    mesh.position.y = 0.36;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    return mesh;
   }
 
   createCardboardBox(fruit: FruitType): CardboardBoxRig {

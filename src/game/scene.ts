@@ -9,6 +9,7 @@ import {
   FruitType,
   GameState,
   GridPos,
+  MagnetResult,
   MoveResult,
   RuntimeCrate,
 } from './types';
@@ -60,12 +61,14 @@ interface CrateVisual {
   fruit: FruitType;
   row: number;
   col: number;
+  hidden: boolean;
   group: THREE.Group;
   palletGroup: THREE.Group;
   woodMat: THREE.MeshStandardMaterial;
   padMat: THREE.MeshStandardMaterial;
   rimMat: THREE.MeshBasicMaterial;
   fruitMesh: THREE.Group;
+  mysteryCover: THREE.Mesh | null;
   unblocked: boolean;
   baseY: number;
   spawnAnim?: {
@@ -73,6 +76,10 @@ interface CrateVisual {
     fromZ: number;
     toX: number;
     toZ: number;
+    elapsed: number;
+    duration: number;
+  };
+  revealAnim?: {
     elapsed: number;
     duration: number;
   };
@@ -121,6 +128,7 @@ interface PackingBoxAnim {
     targetOffset: THREE.Vector3;
   }[];
   anchorPos: THREE.Vector3;
+  flyDuration: number;
   elapsed: number;
   sprite: THREE.Sprite;
   spriteMat: THREE.SpriteMaterial;
@@ -348,7 +356,7 @@ export class FruitPackScene {
     this.clearGroup(this.pathDotsGroup);
     if (!this.currentState || this.hoveredCrateId === null) return;
     const crate = this.currentState.crates.get(this.hoveredCrateId);
-    if (!crate) return;
+    if (!crate || crate.hidden) return;
 
     const route = getExitRoute(this.currentState, crate);
     if (!route) return;
@@ -394,6 +402,31 @@ export class FruitPackScene {
     this.clearDynamicVisuals();
     this.buildBoardAndTray(state);
     this.buildInitialCratesAndChutes(state);
+
+    // Restore any fruits already sitting in the holding tray (e.g., after Undo)
+    state.tray.forEach((item, idx) => {
+      const slotPos = this.slotToWorld(idx);
+      const mesh = this.assets.cloneFruit(item.fruit);
+      mesh.position.set(slotPos.x, TRAY_FRUIT_Y, slotPos.z);
+      mesh.scale.setScalar(0.82);
+      this.fxGroup.add(mesh);
+      this.activeTrayFruits.set(item.id, {
+        id: item.id,
+        fruit: item.fruit,
+        mesh,
+        slotIndex: idx,
+        stage: 'settled',
+        palletGroup: null,
+        slideWaypoints: [],
+        slideExitDir: 'down',
+        slideElapsed: 0,
+        slideDuration: 0.1,
+        arcStartPos: new THREE.Vector3(),
+        arcElapsed: 0,
+        arcDuration: 0.2,
+      });
+    });
+
     this.refreshUnblockedStates(state);
     this.updateTraySlotAlerts(state);
     this.fitCamera();
@@ -581,17 +614,27 @@ export class FruitPackScene {
     fruitMesh.position.y = CRATE_FRUIT_Y;
     group.add(fruitMesh);
 
+    let mysteryCover: THREE.Mesh | null = null;
+    if (crate.hidden) {
+      mysteryCover = this.assets.createMysteryCover();
+      group.add(mysteryCover);
+      palletGroup.visible = false;
+      fruitMesh.visible = false;
+    }
+
     const visual: CrateVisual = {
       id: crate.id,
       fruit: crate.fruit,
       row: crate.row,
       col: crate.col,
+      hidden: crate.hidden,
       group,
       palletGroup,
       woodMat,
       padMat,
       rimMat,
       fruitMesh,
+      mysteryCover,
       unblocked: false,
       baseY: 0,
     };
@@ -620,6 +663,13 @@ export class FruitPackScene {
   private refreshUnblockedStates(state: GameState): void {
     const accessibleIds = new Set(getUnblockedCrates(state).map((c) => c.id));
     for (const [id, visual] of this.crateVisuals.entries()) {
+      if (visual.hidden) {
+        visual.unblocked = false;
+        visual.baseY = 0;
+        visual.palletGroup.visible = false;
+        visual.fruitMesh.visible = false;
+        continue;
+      }
       const unblocked = accessibleIds.has(id);
       visual.unblocked = unblocked;
       if (unblocked) {
@@ -755,6 +805,10 @@ export class FruitPackScene {
       }
     }
 
+    if (result.revealedIds.length > 0) {
+      this.revealCrates(result.revealedIds);
+    }
+
     if (result.pack) {
       this.startPackingAnimation(result.pack.fruit, result.pack.crateIds, result.pack.slotIndices);
     }
@@ -769,6 +823,143 @@ export class FruitPackScene {
     this.updateChuteBadges(state);
     this.refreshUnblockedStates(state);
     this.updateTraySlotAlerts(state);
+  }
+
+  private revealCrates(ids: number[]): void {
+    let anyRevealed = false;
+    for (const id of ids) {
+      const visual = this.crateVisuals.get(id);
+      if (!visual || !visual.hidden) continue;
+      anyRevealed = true;
+      visual.hidden = false;
+      if (visual.mysteryCover) {
+        visual.group.remove(visual.mysteryCover);
+        (visual.mysteryCover.material as THREE.Material).dispose();
+        visual.mysteryCover = null;
+      }
+      visual.palletGroup.visible = true;
+      visual.fruitMesh.visible = true;
+      visual.revealAnim = { elapsed: 0, duration: 0.24 };
+      this.spawnColorBurst(visual.group.position, ['#c07d3e', '#e0a365', '#7f491e'], 8);
+    }
+    if (anyRevealed) {
+      this.sound.playReveal();
+    }
+  }
+
+  animateUndo(prevState: GameState, returnedCrateId: number): void {
+    const entry = this.activeTrayFruits.get(returnedCrateId);
+    const fallback = this.slotToWorld(0);
+    const fromPos = entry
+      ? entry.mesh.position.clone()
+      : new THREE.Vector3(fallback.x, TRAY_FRUIT_Y, fallback.z);
+
+    this.loadState(prevState);
+
+    const restored = this.crateVisuals.get(returnedCrateId);
+    if (restored) {
+      const target = this.gridToWorld(restored.row, restored.col);
+      restored.group.position.copy(fromPos);
+      restored.group.scale.setScalar(0.82);
+      restored.spawnAnim = {
+        fromX: fromPos.x,
+        fromZ: fromPos.z,
+        toX: target.x,
+        toZ: target.z,
+        elapsed: 0,
+        duration: 0.22,
+      };
+    }
+    this.sound.playUndo();
+  }
+
+  animateMagnet(result: MagnetResult, state: GameState): void {
+    if (!result.ok) return;
+    if (this.hintedCrateId !== null) {
+      this.highlightHint(null);
+    }
+
+    const items: { mesh: THREE.Group; startPos: THREE.Vector3 }[] = [];
+
+    for (const id of result.trayCrateIds) {
+      const entry = this.activeTrayFruits.get(id);
+      if (entry) {
+        this.releaseSlidingPallet(entry);
+        this.activeTrayFruits.delete(id);
+        items.push({ mesh: entry.mesh, startPos: entry.mesh.position.clone() });
+      }
+    }
+
+    for (const pulled of result.pulled) {
+      if (pulled.source === 'board') {
+        const visual = this.crateVisuals.get(pulled.id);
+        if (visual) {
+          this.crateVisuals.delete(pulled.id);
+          const pos = visual.group.position.clone();
+          this.cratesGroup.remove(visual.group);
+
+          if (visual.mysteryCover) {
+            visual.group.remove(visual.mysteryCover);
+            (visual.mysteryCover.material as THREE.Material).dispose();
+            this.spawnColorBurst(pos, ['#c07d3e', '#e0a365', '#7f491e'], 8);
+          }
+
+          visual.group.remove(visual.palletGroup);
+          visual.group.remove(visual.fruitMesh);
+          visual.palletGroup.position.copy(pos);
+          visual.palletGroup.visible = true;
+          this.fxGroup.add(visual.palletGroup);
+          this.exitingPallets.push({
+            group: visual.palletGroup,
+            dx: 0,
+            dz: 0,
+            elapsed: 0,
+            duration: 0.16,
+          });
+
+          visual.fruitMesh.visible = true;
+          visual.fruitMesh.scale.setScalar(1.0);
+          const startPos = new THREE.Vector3(pos.x, pos.y + CRATE_FRUIT_Y, pos.z);
+          visual.fruitMesh.position.copy(startPos);
+          this.fxGroup.add(visual.fruitMesh);
+          items.push({ mesh: visual.fruitMesh, startPos });
+        }
+      } else {
+        const { x, z } = this.gridToWorld(pulled.row, pulled.col);
+        const startPos = new THREE.Vector3(x, 0.72, z);
+        const mesh = this.assets.cloneFruit(result.fruit);
+        mesh.position.copy(startPos);
+        this.fxGroup.add(mesh);
+        items.push({ mesh, startPos });
+      }
+    }
+
+    if (items.length > 0) {
+      this.spawnPackingBox(result.fruit, items, result.anchorSlotIndex, 0.3);
+    }
+
+    if (result.spawned.length > 0) {
+      this.sound.playChute();
+      for (const sp of result.spawned) {
+        this.spawnCrateVisual(sp.crate, sp.from);
+      }
+    }
+
+    if (result.revealedIds.length > 0) {
+      this.revealCrates(result.revealedIds);
+    }
+
+    result.traySnapshot.forEach((item, idx) => {
+      const active = this.activeTrayFruits.get(item.id);
+      if (active) {
+        active.slotIndex = idx;
+      }
+    });
+
+    this.updateChuteBadges(state);
+    this.refreshUnblockedStates(state);
+    this.updateTraySlotAlerts(state);
+    this.sound.playMagnet();
   }
 
   private releaseSlidingPallet(entry: ActiveTrayFruit): void {
@@ -789,7 +980,28 @@ export class FruitPackScene {
     crateIds: [number, number, number],
     slotIndices: [number, number, number]
   ): void {
+    const items: { mesh: THREE.Group; startPos: THREE.Vector3 }[] = [];
+    crateIds.forEach((id) => {
+      const entry = this.activeTrayFruits.get(id);
+      if (entry) {
+        this.releaseSlidingPallet(entry);
+        this.activeTrayFruits.delete(id);
+        items.push({
+          mesh: entry.mesh,
+          startPos: entry.mesh.position.clone(),
+        });
+      }
+    });
     const midSlot = (slotIndices[0] + slotIndices[2]) / 2;
+    this.spawnPackingBox(fruit, items, midSlot, 0.24);
+  }
+
+  private spawnPackingBox(
+    fruit: FruitType,
+    rawItems: { mesh: THREE.Group; startPos: THREE.Vector3 }[],
+    midSlot: number,
+    flyDuration: number
+  ): void {
     const rawX = this.slotToWorld(midSlot).x;
     const maxX = ((this.traySize - 1) / 2) * SLOT_SPACING - 0.55;
     const boxX = Math.max(-maxX, Math.min(maxX, rawX));
@@ -806,19 +1018,11 @@ export class FruitPackScene {
       new THREE.Vector3(0.24, 0.18, 0.03),
     ];
 
-    const items: PackingBoxAnim['items'] = [];
-    crateIds.forEach((id, idx) => {
-      const entry = this.activeTrayFruits.get(id);
-      if (entry) {
-        this.releaseSlidingPallet(entry);
-        this.activeTrayFruits.delete(id);
-        items.push({
-          mesh: entry.mesh,
-          startPos: entry.mesh.position.clone(),
-          targetOffset: offsets[idx],
-        });
-      }
-    });
+    const items: PackingBoxAnim['items'] = rawItems.map((it, idx) => ({
+      mesh: it.mesh,
+      startPos: it.startPos,
+      targetOffset: offsets[idx % offsets.length],
+    }));
 
     const spriteMat = new THREE.SpriteMaterial({
       map: this.assets.getPackedSpriteTexture(fruit),
@@ -837,6 +1041,7 @@ export class FruitPackScene {
       fruit,
       items,
       anchorPos,
+      flyDuration,
       elapsed: 0,
       sprite,
       spriteMat,
@@ -844,19 +1049,18 @@ export class FruitPackScene {
     });
   }
 
-  private spawnPackBurst(origin: THREE.Vector3, fruit: FruitType): void {
-    const meta = FRUIT_META[fruit];
+  private spawnColorBurst(origin: THREE.Vector3, colors: string[], count: number): void {
     const geo = new THREE.BoxGeometry(0.09, 0.09, 0.09);
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < count; i++) {
       const mat = new THREE.MeshBasicMaterial({
-        color: i % 2 === 0 ? meta.accentHex : '#ffffff',
+        color: colors[i % colors.length],
         transparent: true,
         opacity: 1,
       });
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.copy(origin).add(new THREE.Vector3(0, 0.45, 0));
       this.fxGroup.add(mesh);
-      const angle = (i / 12) * Math.PI * 2;
+      const angle = (i / count) * Math.PI * 2;
       const speed = 1.6 + (i % 3) * 0.55;
       this.particles.push({
         mesh,
@@ -865,6 +1069,11 @@ export class FruitPackScene {
         duration: 0.46,
       });
     }
+  }
+
+  private spawnPackBurst(origin: THREE.Vector3, fruit: FruitType): void {
+    const meta = FRUIT_META[fruit];
+    this.spawnColorBurst(origin, [meta.accentHex, '#ffffff'], 12);
   }
 
   private fitCamera(): void {
@@ -908,7 +1117,7 @@ export class FruitPackScene {
     }
 
     const topHudPad = (maxY - minY) * 0.16;
-    const bottomPad = (maxY - minY) * 0.05;
+    const bottomPad = (maxY - minY) * 0.16;
     const reqHeight = maxY - minY + topHudPad + bottomPad;
     const reqWidth = maxAbsX * 2 + 0.4;
 
@@ -965,15 +1174,30 @@ export class FruitPackScene {
         if (t >= 1) visual.spawnAnim = undefined;
       }
 
+      if (visual.revealAnim) {
+        visual.revealAnim.elapsed += dt;
+        const t = Math.min(1, visual.revealAnim.elapsed / visual.revealAnim.duration);
+        const pop = t < 0.6 ? THREE.MathUtils.lerp(0.55, 1.08, t / 0.6) : THREE.MathUtils.lerp(1.08, 1.0, (t - 0.6) / 0.4);
+        visual.group.scale.setScalar(pop);
+        if (t >= 1) {
+          visual.group.scale.setScalar(1);
+          visual.revealAnim = undefined;
+        }
+      }
+
       if (visual.bumpAnim) {
         visual.bumpAnim.elapsed += dt;
         const t = Math.min(1, visual.bumpAnim.elapsed / visual.bumpAnim.duration);
         const rattle = Math.sin(t * Math.PI * 5) * (1 - t) * 0.11;
         x += rattle;
-        visual.padMat.emissive.setHex(0xef4444);
-        visual.padMat.emissiveIntensity = (1 - t) * 0.55;
+        const flashMat =
+          visual.hidden && visual.mysteryCover
+            ? (visual.mysteryCover.material as THREE.MeshStandardMaterial)
+            : visual.padMat;
+        flashMat.emissive.setHex(0xef4444);
+        flashMat.emissiveIntensity = (1 - t) * 0.55;
         if (t >= 1) {
-          visual.padMat.emissiveIntensity = 0;
+          flashMat.emissiveIntensity = 0;
           visual.bumpAnim = undefined;
         }
       }
@@ -1051,8 +1275,12 @@ export class FruitPackScene {
       box.elapsed += dt;
       const e = box.elapsed;
 
-      if (e < 0.24) {
-        const t = Math.min(1, e / 0.24);
+      const fDur = box.flyDuration;
+      const p2End = fDur + 0.22;
+      const p3End = p2End + 0.32;
+
+      if (e < fDur) {
+        const t = Math.min(1, e / fDur);
         const k = easeOutCubic(t);
         box.rig.group.scale.setScalar(THREE.MathUtils.lerp(0.45, 1.0, k));
         box.rig.setFlapProgress(0);
@@ -1063,7 +1291,7 @@ export class FruitPackScene {
           item.mesh.position.y = THREE.MathUtils.lerp(item.startPos.y, target.y, k) + Math.sin(t * Math.PI) * 0.65;
           item.mesh.scale.setScalar(THREE.MathUtils.lerp(0.82, 0.56, k));
         }
-      } else if (e < 0.46) {
+      } else if (e < p2End) {
         if (!box.burstSpawned) {
           box.burstSpawned = true;
           this.sound.playPack();
@@ -1073,15 +1301,15 @@ export class FruitPackScene {
           }
           box.items = [];
         }
-        const t = Math.min(1, (e - 0.24) / 0.22);
+        const t = Math.min(1, (e - fDur) / 0.22);
         box.rig.setFlapProgress(easeInOutBack(t));
         const squash = Math.sin(t * Math.PI);
         box.rig.group.scale.set(1 + squash * 0.12, 1 - squash * 0.14, 1 + squash * 0.12);
 
         box.spriteMat.opacity = Math.min(1, t * 2.2);
         box.sprite.position.y = box.anchorPos.y + 0.95 + easeOutCubic(t) * 0.42;
-      } else if (e < 0.78) {
-        const t = Math.min(1, (e - 0.46) / 0.32);
+      } else if (e < p3End) {
+        const t = Math.min(1, (e - p2End) / 0.32);
         const k = t * t;
         box.rig.setFlapProgress(1);
         box.rig.group.position.x = box.anchorPos.x + k * 6.5;

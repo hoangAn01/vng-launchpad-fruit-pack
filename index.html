@@ -32,21 +32,57 @@
         </div>
 
         <div class="hud-right">
-          <button id="btn-restart" class="btn btn-icon" type="button" title="Restart level (R)">
-            Restart
-          </button>
-          <button id="btn-mute" class="btn btn-icon" type="button" title="Toggle sound">
-            Sound On
-          </button>
-          <button id="btn-solver" class="btn btn-accent" type="button" title="Open Solver & Level JSON">
-            Solver / JSON
-          </button>
+          <button
+            id="btn-restart"
+            class="btn btn-icon-sq"
+            type="button"
+            title="Restart level (R)"
+            aria-label="Restart level"
+          ></button>
+          <button
+            id="btn-mute"
+            class="btn btn-icon-sq"
+            type="button"
+            title="Toggle sound"
+            aria-label="Toggle sound"
+          ></button>
+          <button
+            id="btn-solver"
+            class="btn btn-accent btn-icon-sq"
+            type="button"
+            title="Solver &amp; Level JSON"
+            aria-label="Open Solver & Level JSON"
+          ></button>
         </div>
       </header>
 
       <!-- Bottom onboarding hint pill -->
       <div id="bottom-hint" class="bottom-hint hidden">
         Tap any bright crate with an open path to the edge. Match 3 to pack a box!
+      </div>
+
+      <!-- Bottom booster dock -->
+      <div id="booster-dock" class="booster-dock" aria-label="Boosters">
+        <button
+          id="btn-undo"
+          class="booster-btn booster-undo"
+          type="button"
+          title="Undo last move (Z)"
+          aria-label="Undo last move"
+        >
+          <span id="icon-undo" class="booster-icon"></span>
+          <span id="badge-undo" class="booster-badge">3</span>
+        </button>
+        <button
+          id="btn-magnet"
+          class="booster-btn booster-magnet"
+          type="button"
+          title="Magnet: pack 3 matching fruits (M)"
+          aria-label="Magnet: pack 3 matching fruits"
+        >
+          <span id="icon-magnet" class="booster-icon"></span>
+          <span id="badge-magnet" class="booster-badge">1</span>
+        </button>
       </div>
 
       <!-- Loading overlay -->
