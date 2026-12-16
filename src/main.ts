@@ -34,7 +34,7 @@ const SOUND_OFF_ICON_SVG =
 const SOLVER_ICON_SVG =
   '<svg class="icon-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="9" cy="7" r="2.2" fill="currentColor"/><circle cx="15" cy="12" r="2.2" fill="currentColor"/><circle cx="10" cy="17" r="2.2" fill="currentColor"/></svg>';
 const UNDO_ICON_SVG =
-  '<svg class="icon-ui" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.5 5.2 A9 9 0 1 1 9 4.5 V7.8 A6 6 0 1 0 14.6 7.6 L16.5 5.2 Z"/><polygon points="13.3,1.8 20.4,1.8 13.3,8.9"/></svg>';
+  '<svg class="icon-ui" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.2 7.1H20.9A1.5 1.5 0 0 1 22.4 8.6V19A1.5 1.5 0 0 1 19.4 19V10.1H7.2V13.25Q7.2 13.7 6.87 13.4L1.97 8.94Q1.6 8.6 1.97 8.26L6.87 3.8Q7.2 3.5 7.2 3.95Z"/></svg>';
 const MAGNET_ICON_SVG =
   '<svg class="icon-ui" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><g transform="translate(-1.2 1.2) rotate(45 10 14.2)"><rect x="4.5" y="6.8" width="3.2" height="2.7" rx="0.3"/><rect x="12.3" y="6.8" width="3.2" height="2.7" rx="0.3"/><path d="M4.5 10.6 H7.7 V14.2 A2.3 2.3 0 0 0 12.3 14.2 V10.6 H15.5 V14.2 A5.5 5.5 0 0 1 4.5 14.2 Z"/></g><polygon points="21.0,1.6 16.7,6.5 18.9,6.5 17.0,11.2 21.6,5.0 19.5,5.0"/></svg>';
 
