@@ -9,7 +9,7 @@ import {
   getUnblockedCrates,
   validateLevel,
 } from '../src/game/logic';
-import { solveLevel } from '../src/game/solver';
+import { findSafeMoveFromState, solveLevel } from '../src/game/solver';
 import { LevelData } from '../src/game/types';
 
 function runTest(name: string, fn: () => void): void {
@@ -293,6 +293,34 @@ runTest('Solver detects head-on deadlock and replays all 5 shipped levels to win
     }
     assert.equal(state.status, 'won', `${file} replay did not end in won`);
   }
+});
+
+runTest('findSafeMoveFromState handles empty first chute with non-empty second chute', () => {
+  const twoChuteLevel: LevelData = {
+    id: 't-two-chutes',
+    name: 'Two Chutes',
+    rows: 3,
+    cols: 3,
+    chutes: [
+      { row: 0, col: 0, dir: 'right', queue: [] },
+      { row: 2, col: 0, dir: 'right', queue: ['strawberry', 'strawberry'] },
+    ],
+    crates: [
+      { row: 0, col: 1, fruit: 'banana', dir: 'up' },
+      { row: 0, col: 2, fruit: 'banana', dir: 'up' },
+      { row: 1, col: 2, fruit: 'banana', dir: 'right' },
+      { row: 2, col: 1, fruit: 'strawberry', dir: 'right' },
+    ],
+  };
+
+  const report = solveLevel(twoChuteLevel, { rollouts: 50 });
+  assert.equal(report.valid, true);
+  assert.equal(report.solvable, true);
+
+  const state = createGameState(twoChuteLevel);
+  const safeId = findSafeMoveFromState(state);
+  assert.notEqual(safeId, null);
+  assert.ok(state.crates.has(safeId!));
 });
 
 console.log('\nAll logic and solver tests passed.');

@@ -361,8 +361,8 @@ export class FruitPackScene {
     const { x, z } = this.gridToWorld(last.row + dr * 0.75, last.col + dc * 0.75);
     const arrowDot = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.22, 4), dotMat);
     arrowDot.position.set(x, 0.12, z);
-    arrowDot.rotation.x = -Math.PI / 2;
-    arrowDot.rotation.z = dirToYaw(crate.dir);
+    arrowDot.rotation.order = 'YXZ';
+    arrowDot.rotation.set(-Math.PI / 2, dirToYaw(crate.dir), 0);
     this.pathDotsGroup.add(arrowDot);
   }
 
@@ -573,9 +573,10 @@ export class FruitPackScene {
       transparent: true,
       opacity: 1,
     });
-    const wedge = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.18, 4), wedgeMat);
+    const wedgeGeo = new THREE.ConeGeometry(0.11, 0.18, 4);
+    wedgeGeo.rotateY(Math.PI / 4);
+    const wedge = new THREE.Mesh(wedgeGeo, wedgeMat);
     wedge.rotation.x = -Math.PI / 2;
-    wedge.rotation.y = Math.PI / 4;
     wedge.position.set(0, 0.16, -0.37);
     wedge.castShadow = true;
     palletGroup.add(wedge);

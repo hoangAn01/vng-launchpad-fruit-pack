@@ -138,8 +138,9 @@ function buildGridFromMask(compiled: CompiledLevel, mask: bigint, outGrid: Int16
     if (blockerGrid[i]) outGrid[i] = -2;
   }
 
-  // Board crates (up to first chute crate)
-  const firstChuteId = chutes.length > 0 ? chutes[0].crateIds[0] ?? compiled.totalCrates : compiled.totalCrates;
+  // Board crates (up to first non-empty chute crate)
+  const firstChuteId =
+    chutes.find((ch) => ch.crateIds.length > 0)?.crateIds[0] ?? compiled.totalCrates;
   for (let id = 0; id < firstChuteId; id++) {
     if ((mask & crateMasks[id]) === 0n) {
       const c = crates[id];
