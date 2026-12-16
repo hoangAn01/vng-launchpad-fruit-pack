@@ -127,6 +127,35 @@ body,
   color: #1f7a39;
 }
 
+.level-pill-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--border);
+  margin: 0 2px;
+}
+
+.level-pill.endless {
+  color: #6d28d9;
+  font-size: 14px;
+  padding: 0 10px;
+}
+
+.level-pill.endless:hover:not(.active):not(.locked) {
+  background: rgba(139, 92, 246, 0.14);
+  color: #5b21b6;
+}
+
+.level-pill.endless.active {
+  background: #7c3aed;
+  color: #ffffff;
+}
+
+.level-pill.endless.locked {
+  color: var(--text-muted);
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
 .box-progress-card {
   background: var(--surface);
   backdrop-filter: blur(8px);
@@ -149,7 +178,7 @@ body,
 
 .box-label {
   color: var(--text-muted);
-  max-width: 130px;
+  max-width: 190px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -507,9 +536,14 @@ body,
   }
 
   .level-pill {
-    min-width: 26px;
+    min-width: 24px;
     height: 26px;
-    padding: 0 7px;
+    padding: 0 6px;
+    font-size: 12px;
+  }
+
+  .level-pill.endless {
+    padding: 0 8px;
     font-size: 12px;
   }
 }

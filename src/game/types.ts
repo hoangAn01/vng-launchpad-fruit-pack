@@ -82,8 +82,8 @@ export const FRUIT_META: Record<FruitType, FruitMeta> = {
     type: 'peach',
     label: 'Peach',
     shortLabel: 'PEACH',
-    accentHex: '#fb7185',
-    padHex: '#ffe1e6',
+    accentHex: '#ec4899',
+    padHex: '#fce7f3',
     darkHex: '#8e283c',
   },
   pineapple: {

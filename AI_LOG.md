@@ -10,6 +10,7 @@
 | Thiết kế & cân bằng 5 màn chơi | Antigravity | Sinh 5 file JSON ban đầu và chạy `npm run solve` để kiểm tra nghiệm & tỷ lệ thắng | Lần 1 solver báo lỗi chia hết cho 3 ở màn 3–5 và deadlock ở màn 5 (chute bắn thẳng vào blocker/chute khác); tự tay đổi hướng/vị trí blocker-chute và tinh chỉnh queue màn 4–5 cho ra đường cong `100% → 100% → 40.3% → 20.6% → 15.4%` |
 | Tài liệu & Deploy GitHub Pages | Antigravity | Tạo workflow GitHub Actions Pages, kiểm tra `npm test` / `npm run solve` / `npm run build` và test bản live | *(Điền thêm tên/mã dự thi và các chỉnh sửa thủ công sau khi bạn tự chơi thử bản Car Match gốc & playtest 5 màn)* |
 | Chuyển luật về chuẩn Car Match (BFS) | Antigravity | Phát hiện bản mũi tên 4 hướng giống lai với *Maze Out!* sau khi kiểm tra lại luật gốc; bỏ mũi tên 1 hướng, chuyển engine & solver sang multi-source BFS tìm đường trống ra viền, thêm animation trượt 2 nhịp theo đường BFS và thiết kế lại 5 màn kiểu khoang xếp hàng (`100% → 100% → 43.1% → 34.4% → 7.6%`) | Giữ nguyên bản mũi tên cũ ở commit `c77778d` trong git log để có thể quay lại bất cứ lúc nào nếu cần |
+| Chế độ Endless (`Lv 6..∞`) | Antigravity | Thiết kế 6 ASCII template tối đa `6×7` (`templates.ts`), viết generator constructive + bất biến Pigeonhole tối đa 5 màu mở trong khay 7 ô (`generator.ts`) chấm lọc Monte Carlo, khóa `∞` tới khi thắng Màn 5 kèm `Unlock Endless (Dev)` và viết stress test 50 màn liên tiếp | Tách màu hồng của `peach` (`#ec4899`) cho rõ hơn `strawberry`, giới hạn ngân sách `solveLevel` trên màn `> 21` sọt để drawer mở nhanh trên mobile |
 
 ---
 

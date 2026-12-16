@@ -1,10 +1,17 @@
 import './style.css';
 import { AssetManager } from './game/assets';
+import { GeneratedLevelResult, generateEndlessLevel } from './game/generator';
 import { createGameState, applyTap, getRemainingTotal, validateLevel } from './game/logic';
 import { FruitPackScene } from './game/scene';
 import { findSafeMoveFromState, solveLevel } from './game/solver';
 import { SoundFX } from './game/sound';
 import { GameState, LevelData } from './game/types';
+
+type PlayMode = 'campaign' | 'endless' | 'custom';
+
+const STORAGE_CLEARED = 'fruit-pack-cleared';
+const STORAGE_ENDLESS_UNLOCKED = 'fruit-pack-endless-unlocked';
+const STORAGE_ENDLESS_BEST = 'fruit-pack-endless-best';
 
 const mountEl = document.getElementById('canvas-mount')!;
 const levelPillsEl = document.getElementById('level-pills')!;
@@ -37,6 +44,7 @@ const mWinrateEl = document.getElementById('m-winrate')!;
 const mStatesEl = document.getElementById('m-states')!;
 const btnHint = document.getElementById('btn-hint') as HTMLButtonElement;
 const btnRerunSolver = document.getElementById('btn-rerun-solver') as HTMLButtonElement;
+const btnUnlockEndless = document.getElementById('btn-unlock-endless') as HTMLButtonElement;
 const jsonEditorEl = document.getElementById('json-editor') as HTMLTextAreaElement;
 const jsonStatusEl = document.getElementById('json-status')!;
 const btnLoadJson = document.getElementById('btn-load-json') as HTMLButtonElement;
@@ -45,13 +53,77 @@ const btnResetJson = document.getElementById('btn-reset-json') as HTMLButtonElem
 const assets = new AssetManager();
 const sound = new SoundFX();
 
+const DEFAULT_HINT_TEXT = bottomHintEl.textContent?.trim() ?? '';
+
+function loadClearedLevels(): Set<string> {
+  try {
+    const raw = localStorage.getItem(STORAGE_CLEARED);
+    if (raw) {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) return new Set(arr.filter((x) => typeof x === 'string'));
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return new Set();
+}
+
+function saveClearedLevels(cleared: Set<string>): void {
+  try {
+    localStorage.setItem(STORAGE_CLEARED, JSON.stringify([...cleared]));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function loadEndlessUnlocked(cleared: Set<string>): boolean {
+  try {
+    if (localStorage.getItem(STORAGE_ENDLESS_UNLOCKED) === '1') return true;
+  } catch {
+    // ignore storage errors
+  }
+  return cleared.has('level-05');
+}
+
+function saveEndlessUnlocked(): void {
+  try {
+    localStorage.setItem(STORAGE_ENDLESS_UNLOCKED, '1');
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function loadBestEndless(): number {
+  try {
+    const n = Number(localStorage.getItem(STORAGE_ENDLESS_BEST) ?? '0');
+    if (Number.isInteger(n) && n >= 6) return n;
+  } catch {
+    // ignore storage errors
+  }
+  return 0;
+}
+
+function saveBestEndless(stage: number): void {
+  try {
+    localStorage.setItem(STORAGE_ENDLESS_BEST, String(stage));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 let levels: LevelData[] = [];
 let currentIndex = 0;
+let mode: PlayMode = 'campaign';
 let activeLevelData: LevelData | null = null;
 let gameState: GameState | null = null;
-let clearedLevels = new Set<string>();
+let clearedLevels = loadClearedLevels();
+let endlessUnlocked = loadEndlessUnlocked(clearedLevels);
+let bestEndlessStage = loadBestEndless();
+let endlessStage = Math.max(6, bestEndlessStage >= 6 ? bestEndlessStage + 1 : 6);
+let endlessVariant = 0;
+let activeEndlessMeta: GeneratedLevelResult | null = null;
 let modalTimer: number | null = null;
-let isCustomJsonActive = false;
+let toastTimer: number | null = null;
 
 const scene = new FruitPackScene(mountEl, assets, sound, {
   onCrateTap: (crateId) => handleTap(crateId),
@@ -61,33 +133,96 @@ function updateMuteLabel(): void {
   btnMute.textContent = sound.isMuted() ? 'Muted' : 'Sound On';
 }
 
+function updateUnlockButton(): void {
+  btnUnlockEndless.classList.toggle('hidden', endlessUnlocked);
+}
+
+function showTemporaryHint(message: string, durationMs = 2400): void {
+  if (toastTimer !== null) {
+    window.clearTimeout(toastTimer);
+  }
+  bottomHintEl.textContent = message;
+  bottomHintEl.classList.remove('hidden');
+  toastTimer = window.setTimeout(() => {
+    toastTimer = null;
+    bottomHintEl.textContent = DEFAULT_HINT_TEXT;
+    updateHud();
+  }, durationMs);
+}
+
 function renderLevelPills(): void {
   levelPillsEl.innerHTML = '';
   levels.forEach((lvl, idx) => {
     const pill = document.createElement('button');
     pill.type = 'button';
     pill.className = 'level-pill';
-    if (idx === currentIndex && !isCustomJsonActive) pill.classList.add('active');
+    if (mode === 'campaign' && idx === currentIndex) pill.classList.add('active');
     if (clearedLevels.has(lvl.id)) pill.classList.add('cleared');
     pill.textContent = String(idx + 1);
     pill.title = lvl.name;
     pill.addEventListener('click', () => loadLevelIndex(idx));
     levelPillsEl.appendChild(pill);
   });
+
+  const divider = document.createElement('span');
+  divider.className = 'level-pill-divider';
+  divider.setAttribute('aria-hidden', 'true');
+  levelPillsEl.appendChild(divider);
+
+  const endlessPill = document.createElement('button');
+  endlessPill.type = 'button';
+  endlessPill.className = 'level-pill endless';
+  if (mode === 'endless') endlessPill.classList.add('active');
+  if (!endlessUnlocked) {
+    endlessPill.classList.add('locked');
+    endlessPill.textContent = '🔒 ∞';
+    endlessPill.title = 'Beat Level 5 to unlock Endless Mode';
+  } else {
+    endlessPill.textContent = '∞';
+    endlessPill.title =
+      bestEndlessStage >= 6
+        ? `Endless Mode (Best: Lv ${bestEndlessStage})`
+        : 'Endless Mode (Lv 6+)';
+  }
+  endlessPill.addEventListener('click', () => {
+    if (!endlessUnlocked) {
+      showTemporaryHint('Beat Level 5 to unlock Endless Mode!');
+      return;
+    }
+    startEndless(endlessStage, endlessVariant);
+  });
+  levelPillsEl.appendChild(endlessPill);
 }
 
 function updateHud(): void {
   if (!gameState) return;
   const totalBoxes = Math.floor(gameState.totalCrates / 3);
   const packed = gameState.packedBoxes;
-  const titlePrefix = isCustomJsonActive ? 'Custom' : `L${currentIndex + 1}`;
-  levelTitleEl.textContent = `${titlePrefix} · ${gameState.level.name}`;
+
+  if (mode === 'endless') {
+    levelTitleEl.textContent =
+      bestEndlessStage >= 6
+        ? `∞ Lv ${endlessStage} · Best ${bestEndlessStage}`
+        : `∞ Lv ${endlessStage} · ${gameState.level.name}`;
+  } else if (mode === 'custom') {
+    levelTitleEl.textContent = `Custom · ${gameState.level.name}`;
+  } else {
+    levelTitleEl.textContent = `L${currentIndex + 1} · ${gameState.level.name}`;
+  }
+
   boxCounterEl.textContent = `${packed} / ${totalBoxes} boxes`;
   const pct = totalBoxes > 0 ? Math.min(100, (packed / totalBoxes) * 100) : 0;
   boxProgressFillEl.style.width = `${pct}%`;
 
-  const showHint = !isCustomJsonActive && currentIndex === 0 && gameState.packedBoxes === 0 && gameState.status === 'playing';
-  bottomHintEl.classList.toggle('hidden', !showHint);
+  if (toastTimer === null) {
+    const showHint =
+      mode === 'campaign' &&
+      currentIndex === 0 &&
+      gameState.packedBoxes === 0 &&
+      gameState.status === 'playing';
+    bottomHintEl.textContent = DEFAULT_HINT_TEXT;
+    bottomHintEl.classList.toggle('hidden', !showHint);
+  }
 }
 
 function clearPendingModal(): void {
@@ -104,31 +239,73 @@ function showEndModal(): void {
   statBoxesEl.textContent = `${gameState.packedBoxes} / ${totalBoxes}`;
   statTapsEl.textContent = String(gameState.taps);
   statPeakEl.textContent = `${gameState.peakTrayAfter} / ${gameState.traySize}`;
+  btnModalReplay.textContent = 'Replay';
 
   if (gameState.status === 'won') {
-    clearedLevels.add(gameState.level.id);
-    renderLevelPills();
-    modalBadgeEl.textContent = 'LEVEL COMPLETE';
     modalBadgeEl.classList.remove('lost');
-    const isLast = currentIndex >= levels.length - 1 || isCustomJsonActive;
-    modalTitleEl.textContent = isLast ? 'All Levels Packed!' : 'All Packed!';
-    modalSubtitleEl.textContent = gameState.level.subtitle ?? 'Every crate shipped cleanly.';
-    btnModalPrimary.textContent = isLast ? 'Play Level 1' : 'Next Level';
     sound.playWin();
-  } else if (gameState.status === 'lost') {
-    modalBadgeEl.textContent = 'TRAY OVERFLOW';
-    modalBadgeEl.classList.add('lost');
-    modalTitleEl.textContent = 'Tray Full!';
-    modalSubtitleEl.textContent = `All ${gameState.traySize} holding slots filled without a match-3.`;
-    btnModalPrimary.textContent = 'Try Again';
-    sound.playLose();
+
+    if (mode === 'endless') {
+      if (endlessStage > bestEndlessStage) {
+        bestEndlessStage = endlessStage;
+        saveBestEndless(bestEndlessStage);
+      }
+      renderLevelPills();
+      updateHud();
+      modalBadgeEl.textContent = `ENDLESS · STAGE ${endlessStage}`;
+      modalTitleEl.textContent = `Stage ${endlessStage} Packed!`;
+      modalSubtitleEl.textContent = `Best Endless: Lv ${bestEndlessStage} · ${
+        activeEndlessMeta?.fruitCount ?? 5
+      } fruits`;
+      btnModalPrimary.textContent = `Next Stage (Lv ${endlessStage + 1})`;
+    } else if (mode === 'campaign') {
+      clearedLevels.add(gameState.level.id);
+      saveClearedLevels(clearedLevels);
+      const isLast = currentIndex >= levels.length - 1;
+      if (isLast && !endlessUnlocked) {
+        endlessUnlocked = true;
+        saveEndlessUnlocked();
+        updateUnlockButton();
+      }
+      renderLevelPills();
+      if (isLast) {
+        modalBadgeEl.textContent = 'CAMPAIGN COMPLETE';
+        modalTitleEl.textContent = `All ${levels.length} Levels Packed!`;
+        modalSubtitleEl.textContent = 'Endless Mode unlocked! Keep packing infinite levels.';
+        btnModalPrimary.textContent = `Endless Mode (Lv ${Math.max(6, bestEndlessStage + 1)})`;
+      } else {
+        modalBadgeEl.textContent = 'LEVEL COMPLETE';
+        modalTitleEl.textContent = 'All Packed!';
+        modalSubtitleEl.textContent = gameState.level.subtitle ?? 'Every crate shipped cleanly.';
+        btnModalPrimary.textContent = 'Next Level';
+      }
+    } else {
+      modalBadgeEl.textContent = 'CUSTOM LEVEL COMPLETE';
+      modalTitleEl.textContent = 'All Packed!';
+      modalSubtitleEl.textContent = gameState.level.subtitle ?? 'Custom layout cleared.';
+      btnModalPrimary.textContent = 'Play Level 1';
+    }
   } else {
-    modalBadgeEl.textContent = 'NO MOVES LEFT';
     modalBadgeEl.classList.add('lost');
-    modalTitleEl.textContent = 'Deadlock!';
-    modalSubtitleEl.textContent = `${getRemainingTotal(gameState)} crates remain, but every lane is blocked.`;
-    btnModalPrimary.textContent = 'Try Again';
     sound.playLose();
+
+    if (mode === 'endless') {
+      modalBadgeEl.textContent = 'ENDLESS OVER';
+      modalTitleEl.textContent = gameState.status === 'lost' ? 'Tray Full!' : 'Deadlock!';
+      modalSubtitleEl.textContent = `Reached Stage ${endlessStage} · Best: ${
+        bestEndlessStage >= 6 ? `Lv ${bestEndlessStage}` : 'None'
+      }`;
+      btnModalPrimary.textContent = `Retry Lv ${endlessStage}`;
+      btnModalReplay.textContent = 'New Seed';
+    } else {
+      modalBadgeEl.textContent = gameState.status === 'lost' ? 'TRAY OVERFLOW' : 'NO MOVES LEFT';
+      modalTitleEl.textContent = gameState.status === 'lost' ? 'Tray Full!' : 'Deadlock!';
+      modalSubtitleEl.textContent =
+        gameState.status === 'lost'
+          ? `All ${gameState.traySize} holding slots filled without a match-3.`
+          : `${getRemainingTotal(gameState)} crates remain, but every lane is blocked.`;
+      btnModalPrimary.textContent = 'Try Again';
+    }
   }
 
   endModalEl.classList.remove('hidden');
@@ -148,7 +325,6 @@ function handleTap(crateId: number): void {
   updateHud();
 
   if (result.status === 'won') {
-    // Let the final cardboard box close & zip out before popping the win modal
     modalTimer = window.setTimeout(() => showEndModal(), 680);
   } else if (result.status === 'lost' || result.status === 'deadlock') {
     modalTimer = window.setTimeout(() => showEndModal(), 340);
@@ -167,7 +343,10 @@ function runAndDisplaySolver(level: LevelData): void {
     return;
   }
 
-  const report = solveLevel(level, { rollouts: 1000, seed: 42 });
+  const report =
+    val.totalCrates > 21
+      ? solveLevel(level, { rollouts: 400, seed: 42, maxStates: 25_000, maxPeakStates: 15_000 })
+      : solveLevel(level, { rollouts: 1000, seed: 42 });
 
   solverValidationEl.className = 'validation-banner valid';
   solverValidationEl.textContent = `Valid · ${report.totalCrates} crates (${report.totalBoxes} boxes)`;
@@ -182,16 +361,17 @@ function runAndDisplaySolver(level: LevelData): void {
   mStatesEl.textContent = `${report.statesExplored.toLocaleString()} · ${report.solveMs}ms`;
 }
 
-function startLevel(level: LevelData, custom = false): void {
+function startLevel(level: LevelData, nextMode: PlayMode): void {
   clearPendingModal();
-  isCustomJsonActive = custom;
+  mode = nextMode;
   activeLevelData = level;
   gameState = createGameState(level);
   scene.loadState(gameState);
   renderLevelPills();
   updateHud();
   jsonEditorEl.value = JSON.stringify(level, null, 2);
-  jsonStatusEl.textContent = custom ? 'Custom loaded' : 'Synced';
+  jsonStatusEl.textContent =
+    nextMode === 'custom' ? 'Custom loaded' : nextMode === 'endless' ? `Endless Lv ${endlessStage}` : 'Synced';
 
   if (!drawerEl.classList.contains('hidden')) {
     runAndDisplaySolver(level);
@@ -201,12 +381,20 @@ function startLevel(level: LevelData, custom = false): void {
 function loadLevelIndex(index: number): void {
   if (levels.length === 0) return;
   currentIndex = ((index % levels.length) + levels.length) % levels.length;
-  startLevel(levels[currentIndex], false);
+  activeEndlessMeta = null;
+  startLevel(levels[currentIndex], 'campaign');
+}
+
+function startEndless(stage: number, variant = 0): void {
+  endlessStage = Math.max(6, Math.floor(stage));
+  endlessVariant = variant;
+  activeEndlessMeta = generateEndlessLevel(endlessStage, endlessVariant);
+  startLevel(activeEndlessMeta.level, 'endless');
 }
 
 function restartCurrent(): void {
   if (!activeLevelData) return;
-  startLevel(activeLevelData, isCustomJsonActive);
+  startLevel(activeLevelData, mode);
 }
 
 // Event bindings
@@ -235,6 +423,13 @@ btnRerunSolver.addEventListener('click', () => {
   }
 });
 
+btnUnlockEndless.addEventListener('click', () => {
+  endlessUnlocked = true;
+  saveEndlessUnlocked();
+  updateUnlockButton();
+  startEndless(endlessStage, 0);
+});
+
 btnHint.addEventListener('click', () => {
   if (!gameState || gameState.status !== 'playing') return;
   const safeId = findSafeMoveFromState(gameState);
@@ -257,7 +452,7 @@ btnLoadJson.addEventListener('click', () => {
       jsonStatusEl.textContent = 'Validation failed';
       return;
     }
-    startLevel(parsed, true);
+    startLevel(parsed, 'custom');
     runAndDisplaySolver(parsed);
     jsonStatusEl.textContent = 'Custom JSON active';
   } catch (err) {
@@ -268,7 +463,11 @@ btnLoadJson.addEventListener('click', () => {
 });
 
 btnResetJson.addEventListener('click', () => {
-  loadLevelIndex(currentIndex);
+  if (mode === 'endless') {
+    startEndless(endlessStage, endlessVariant);
+  } else {
+    loadLevelIndex(currentIndex);
+  }
   if (!drawerEl.classList.contains('hidden') && activeLevelData) {
     runAndDisplaySolver(activeLevelData);
   }
@@ -277,17 +476,29 @@ btnResetJson.addEventListener('click', () => {
 btnModalPrimary.addEventListener('click', () => {
   if (!gameState) return;
   if (gameState.status === 'won') {
-    if (isCustomJsonActive || currentIndex >= levels.length - 1) {
-      loadLevelIndex(0);
+    if (mode === 'endless') {
+      startEndless(endlessStage + 1, 0);
+    } else if (mode === 'campaign') {
+      if (currentIndex >= levels.length - 1) {
+        startEndless(Math.max(6, bestEndlessStage >= 6 ? bestEndlessStage + 1 : 6), 0);
+      } else {
+        loadLevelIndex(currentIndex + 1);
+      }
     } else {
-      loadLevelIndex(currentIndex + 1);
+      loadLevelIndex(0);
     }
   } else {
     restartCurrent();
   }
 });
 
-btnModalReplay.addEventListener('click', restartCurrent);
+btnModalReplay.addEventListener('click', () => {
+  if (mode === 'endless' && gameState && gameState.status !== 'won') {
+    startEndless(endlessStage, endlessVariant + 1);
+  } else {
+    restartCurrent();
+  }
+});
 
 window.addEventListener('keydown', (e) => {
   const target = e.target as HTMLElement | null;
@@ -304,6 +515,7 @@ window.addEventListener('keydown', (e) => {
 
 async function bootstrap(): Promise<void> {
   updateMuteLabel();
+  updateUnlockButton();
   const base = import.meta.env.BASE_URL;
 
   try {

@@ -242,7 +242,7 @@ function computeTrayCounts(compiled: CompiledLevel, mask: bigint): { counts: Uin
   return { counts, total };
 }
 
-function mulberry32(seed: number): () => number {
+export function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
     a |= 0;
@@ -258,6 +258,7 @@ export interface SolveOptions {
   seed?: number;
   maxStates?: number;
   maxPeakStates?: number;
+  skipExactPeak?: boolean;
 }
 
 export function solveLevel(level: LevelData, opts: SolveOptions = {}): SolveReport {
@@ -386,7 +387,7 @@ export function solveLevel(level: LevelData, opts: SolveOptions = {}): SolveRepo
   if (solvable) {
     if (samplePeak <= 1) {
       minPeakExact = true;
-    } else {
+    } else if (!opts.skipExactPeak) {
       // Memo maps mask -> best known future peak from that mask; INF = unsolvable
       const INF = 999;
       const peakMemo = new Map<bigint, number>();
@@ -550,6 +551,50 @@ export function solveLevel(level: LevelData, opts: SolveOptions = {}): SolveRepo
     truncated,
     solveMs: Math.round(performance.now() - t0),
   };
+}
+
+/**
+ * Fast Monte Carlo win-rate estimator (skips DFS and exact peak search).
+ */
+export function quickEstimateWinRate(level: LevelData, rollouts = 150, seed = 42): number {
+  const compiled = compileLevel(level);
+  const gridBuf = new Int16Array(compiled.rows * compiled.cols);
+  const rng = mulberry32(seed);
+  let wins = 0;
+
+  for (let r = 0; r < rollouts; r++) {
+    let mask = 0n;
+    const counts = new Uint8Array(FRUIT_TYPES.length);
+    let trayLen = 0;
+
+    while (mask !== compiled.allMask) {
+      buildGridFromMask(compiled, mask, gridBuf);
+      const candidates = getUnblockedIds(compiled, gridBuf);
+      if (candidates.length === 0) break;
+
+      const pick = candidates[Math.floor(rng() * candidates.length)];
+      const f = compiled.crates[pick].fruitIdx;
+      mask |= compiled.crateMasks[pick];
+
+      if (counts[f] === 2) {
+        counts[f] = 0;
+        trayLen -= 2;
+      } else {
+        counts[f]++;
+        trayLen++;
+      }
+
+      if (mask === compiled.allMask && trayLen === 0) {
+        wins++;
+        break;
+      }
+      if (trayLen >= compiled.traySize) {
+        break;
+      }
+    }
+  }
+
+  return rollouts > 0 ? Number(((wins / rollouts) * 100).toFixed(1)) : 0;
 }
 
 /**

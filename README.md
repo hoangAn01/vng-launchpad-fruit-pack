@@ -20,7 +20,8 @@ Mình chọn **Car Match – Traffic Puzzle** (Grand Games), giữ **100% cơ ch
 - **Đã làm được:**
   - Core loop đầy đủ theo chuẩn *Car Match*: thuật toán BFS đa nguồn (multi-source BFS) xác định các sọt thoáng lối ra mép, khay chờ 7 ô tự gom nhóm cùng loại, tách biệt logic đồng bộ khỏi animation (bấm nhanh liên tiếp không lỗi race condition / double-tap), xử lý thắng/thua/deadlock, vật cản cố định và máng cấp hàng (`chutes`).
   - Hiệu ứng 3D rõ ràng: phân biệt sọt lấy được (sáng, nổi viền màu, hơi nhô lên) vs sọt bị vây kín (mờ nhẹ, vẫn rõ màu quả để tính trước), hover preview đường trượt BFS, trượt 2 nhịp (trượt dọc lối trống ra viền → bay vào khay), đóng thùng carton gập 4 nắp có nhãn riêng từng quả + huy hiệu `PACKED!`, rung khi bấm nhầm, âm thanh Web Audio có nút tắt tiếng.
-  - 5 màn chơi tách dữ liệu hoàn toàn ra JSON (`public/levels/level-01.json` → `level-05.json`, không cần field `dir` cho từng sọt) và danh sách `index.json`.
+  - 5 màn chơi campaign tách dữ liệu hoàn toàn ra JSON (`public/levels/level-01.json` → `level-05.json`, không cần field `dir` cho từng sọt) và danh sách `index.json`.
+  - **Chế độ Endless (`Lv 6..∞`, mở khóa sau khi thắng Màn 5):** sinh màn tự động theo thuật toán Constructive Forward-Peeling kết hợp bất biến Pigeonhole (đảm bảo **100% giải được**, giới hạn tối đa `6×7` / 30 sọt, mở khóa thêm Đào ở Lv 7 và Dứa ở Lv 10, chấm lọc 5 ứng viên bằng Monte Carlo và lưu kỷ lục vào `localStorage`). Có nút `Unlock Endless (Dev)` trong drawer `Solver / JSON` để mentor kiểm tra nhanh ngay mà không cần cày qua Màn 5.
   - Công cụ **Solver & Level Inspector** (cả CLI `npm run solve` và drawer ngay trên web): kiểm tra hợp lệ dữ liệu, giải bằng DFS + memoization `BigInt` (`removedMask`) + branch-and-bound tìm `Min Peak Tray`, mô phỏng 1.000 lượt random lấy `Random Win Rate`, gợi ý nước đi an toàn ở bất kỳ thời điểm nào, và ô sửa/test JSON trực tiếp.
 - **Chưa làm được:**
   - Chưa làm các booster của bản gốc (Undo, Magnet, Shuffle) và các cơ chế nâng cao hơn như sọt kích thước lớn `1×2`, băng chuyền động, hay cửa hầm ẩn màu.
@@ -41,9 +42,9 @@ Thay vì chỉ phóng to bảng vô tội vạ, mỗi màn thêm **đúng 1 yế
 Màn 5 khó hơn hẳn màn 1 ở **độ sâu suy luận & chi phí sai lầm**: 5 nước đi đầu tiên đều có lời giải (`5/5` safe moves), nhưng chọn bừa các sọt ngoài rìa sẽ nhanh chóng khóa khay 7 ô, khiến tỷ lệ thắng ngẫu nhiên tụt từ `100.0%` (màn 1) xuống còn `7.6%` (màn 5).
 
 ### 4. Nếu có thêm 1 tuần, bạn làm gì trước tiên?
-1. **Playtest thật với 5–10 người chơi mới** để đo thời gian suy nghĩ, tỷ lệ thua ở từng màn và tinh chỉnh độ khó màn 3–5 cho mượt đường cong cảm xúc.
-2. **Xây Level Editor trực quan + Reverse Generator** ngay trong drawer (click đặt sọt/hướng/chute rồi bấm Solve & Export JSON) để sản xuất nhanh hàng chục màn.
-3. **Bổ sung Undo (1–3 bước) và 1 booster Magnet** để tạo vòng lặp thử-sai thân thiện hơn khi màn dài hơn.
+1. **Playtest thật với 5–10 người chơi mới** để đo thời gian suy nghĩ, tỷ lệ thua ở từng màn (cả 5 màn campaign lẫn Endless Lv 6–15) và tinh chỉnh lại các template/trọng số độ khó.
+2. **Nâng cấp Level Editor kéo-thả trực quan** ngay trong drawer (click đặt sọt/blocker/chute rồi bấm Solve & Export JSON) để team design tạo màn không cần sửa tay JSON.
+3. **Bổ sung Undo (1–3 bước) và 1 booster Magnet** để tạo vòng lặp thử-sai thân thiện hơn ở các màn Endless `6×7` (27–30 sọt).
 4. **Hoàn thiện Polish & Mobile UX:** hiệu ứng rung nhẹ (haptics trên mobile), đa dạng âm thanh theo chuỗi combo, và tối ưu load/render trên máy cấu hình thấp.
 
 ---

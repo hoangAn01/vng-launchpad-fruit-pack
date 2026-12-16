@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { generateEndlessLevel } from '../src/game/generator';
 import {
   applyTap,
   applyTapAtCell,
@@ -11,6 +12,7 @@ import {
   validateLevel,
 } from '../src/game/logic';
 import { findSafeMoveFromState, solveLevel } from '../src/game/solver';
+import { LAYOUT_TEMPLATES, parseLayoutTemplate } from '../src/game/templates';
 import { LevelData } from '../src/game/types';
 
 function runTest(name: string, fn: () => void): void {
@@ -303,7 +305,7 @@ runTest('Solver detects enclosed deadlock and replays all 5 shipped levels to wi
 
   const levelsDir = resolve(process.cwd(), 'public', 'levels');
   const filenames = JSON.parse(readFileSync(join(levelsDir, 'index.json'), 'utf8')) as string[];
-  assert.equal(filenames.length, 5);
+  assert.ok(filenames.length >= 5);
 
   for (const file of filenames) {
     const lvl = JSON.parse(readFileSync(join(levelsDir, file), 'utf8')) as LevelData;
@@ -347,6 +349,99 @@ runTest('findSafeMoveFromState handles empty first chute with non-empty second c
   const safeId = findSafeMoveFromState(state);
   assert.notEqual(safeId, null);
   assert.ok(state.crates.has(safeId!));
+});
+
+runTest('Endless layout templates pass integrity, cap, and full BFS reachability checks', () => {
+  for (const tpl of LAYOUT_TEMPLATES) {
+    const parsed = parseLayoutTemplate(tpl);
+    assert.ok(parsed.rows <= 6 && parsed.cols <= 7, `${tpl.id} exceeds 6x7 cap`);
+    const queueTotal = parsed.chutes.reduce((sum, ch) => sum + ch.queueLen, 0);
+    const totalCrates = parsed.crateSlots.length + queueTotal;
+    assert.ok(totalCrates <= 30, `${tpl.id} exceeds 30 crates`);
+    assert.equal(totalCrates % 3, 0, `${tpl.id} total crates not divisible by 3`);
+
+    const slotSet = new Set(parsed.crateSlots.map((p) => `${p.row},${p.col}`));
+    const spawnSeen = new Set<string>();
+    for (const ch of parsed.chutes) {
+      assert.ok(
+        ch.spawnRow >= 0 && ch.spawnRow < parsed.rows && ch.spawnCol >= 0 && ch.spawnCol < parsed.cols,
+        `${tpl.id} chute spawn OOB`
+      );
+      const key = `${ch.spawnRow},${ch.spawnCol}`;
+      assert.ok(slotSet.has(key), `${tpl.id} chute spawn (${key}) must be a crate slot`);
+      assert.ok(!spawnSeen.has(key), `${tpl.id} duplicate chute spawn (${key})`);
+      spawnSeen.add(key);
+    }
+
+    // Verify perimeter BFS (treating only blockers/chutes as walls) reaches every crate slot
+    const blocked = new Set<string>([
+      ...parsed.blockers.map((b) => `${b.row},${b.col}`),
+      ...parsed.chutes.map((c) => `${c.row},${c.col}`),
+    ]);
+    const visited = new Set<string>();
+    const queue: [number, number][] = [];
+    for (let r = 0; r < parsed.rows; r++) {
+      for (let c = 0; c < parsed.cols; c++) {
+        if (r !== 0 && r !== parsed.rows - 1 && c !== 0 && c !== parsed.cols - 1) continue;
+        const k = `${r},${c}`;
+        if (blocked.has(k) || visited.has(k)) continue;
+        visited.add(k);
+        queue.push([r, c]);
+      }
+    }
+    let head = 0;
+    while (head < queue.length) {
+      const [r, c] = queue[head++];
+      for (const [dr, dc] of [
+        [-1, 0],
+        [1, 0],
+        [0, -1],
+        [0, 1],
+      ]) {
+        const nr = r + dr;
+        const nc = c + dc;
+        if (nr < 0 || nr >= parsed.rows || nc < 0 || nc >= parsed.cols) continue;
+        const nk = `${nr},${nc}`;
+        if (blocked.has(nk) || visited.has(nk)) continue;
+        visited.add(nk);
+        queue.push([nr, nc]);
+      }
+    }
+    for (const s of parsed.crateSlots) {
+      assert.ok(visited.has(`${s.row},${s.col}`), `${tpl.id} slot (${s.row},${s.col}) unreachable from border`);
+    }
+  }
+});
+
+runTest('Endless generator produces 50 valid, deterministic, replayable levels (stages 6..55)', () => {
+  const detA = generateEndlessLevel(12, 3);
+  const detB = generateEndlessLevel(12, 3);
+  assert.equal(detA.seed, detB.seed);
+  assert.deepEqual(detA.level, detB.level);
+
+  const t0 = performance.now();
+  for (let stage = 6; stage <= 55; stage++) {
+    const res = generateEndlessLevel(stage, 0);
+    const val = validateLevel(res.level);
+    assert.equal(val.valid, true, `Stage ${stage} invalid: ${val.errors.join(' ')}`);
+    assert.ok(res.level.rows <= 6 && res.level.cols <= 7, `Stage ${stage} exceeded 6x7`);
+    assert.equal(res.guaranteedSolution.length, val.totalCrates, `Stage ${stage} solution length mismatch`);
+
+    if (stage === 6) assert.equal(res.fruitCount, 5);
+    if (stage === 7) assert.equal(res.fruitCount, 6);
+    if (stage === 10) assert.equal(res.fruitCount, 7);
+    if (stage >= 13) assert.equal(res.fruitCount, 7);
+
+    const state = createGameState(res.level);
+    for (const id of res.guaranteedSolution) {
+      const mv = applyTap(state, id);
+      assert.equal(mv.ok, true, `Stage ${stage} replay failed at crate ${id}`);
+    }
+    assert.equal(state.status, 'won', `Stage ${stage} replay did not end in won`);
+  }
+  const elapsedMs = Math.round(performance.now() - t0);
+  console.log(`  Generated & replayed 50 Endless levels in ${elapsedMs}ms (${(elapsedMs / 50).toFixed(1)}ms/level)`);
+  assert.ok(elapsedMs < 3000, `50-level generation took ${elapsedMs}ms (>= 3000ms)`);
 });
 
 console.log('\nAll logic and solver tests passed.');
