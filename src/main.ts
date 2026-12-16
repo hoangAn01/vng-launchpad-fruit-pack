@@ -13,6 +13,11 @@ const STORAGE_CLEARED = 'fruit-pack-cleared';
 const STORAGE_ENDLESS_UNLOCKED = 'fruit-pack-endless-unlocked';
 const STORAGE_ENDLESS_BEST = 'fruit-pack-endless-best';
 
+const INFINITY_ICON_SVG =
+  '<svg class="icon-infinity" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.6 9.5 C8.6 8.3 7.5 7.8 6.2 7.8 C3.8 7.8 2 9.7 2 12 C2 14.3 3.8 16.2 6.2 16.2 C8.2 16.2 9.7 15.1 12 12 C14.3 8.9 15.8 7.8 17.8 7.8 C20.2 7.8 22 9.7 22 12 C22 14.3 20.2 16.2 17.8 16.2 C16.5 16.2 15.4 15.7 14.4 14.5"/></svg>';
+const LOCK_ICON_SVG =
+  '<svg class="icon-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+
 const mountEl = document.getElementById('canvas-mount')!;
 const levelPillsEl = document.getElementById('level-pills')!;
 const levelTitleEl = document.getElementById('level-title')!;
@@ -175,10 +180,12 @@ function renderLevelPills(): void {
   if (mode === 'endless') endlessPill.classList.add('active');
   if (!endlessUnlocked) {
     endlessPill.classList.add('locked');
-    endlessPill.textContent = '🔒 ∞';
+    endlessPill.innerHTML = `${LOCK_ICON_SVG}${INFINITY_ICON_SVG}`;
+    endlessPill.setAttribute('aria-label', 'Endless Mode (locked)');
     endlessPill.title = 'Beat Level 5 to unlock Endless Mode';
   } else {
-    endlessPill.textContent = '∞';
+    endlessPill.innerHTML = INFINITY_ICON_SVG;
+    endlessPill.setAttribute('aria-label', 'Endless Mode');
     endlessPill.title =
       bestEndlessStage >= 6
         ? `Endless Mode (Best: Lv ${bestEndlessStage})`
@@ -200,10 +207,12 @@ function updateHud(): void {
   const packed = gameState.packedBoxes;
 
   if (mode === 'endless') {
-    levelTitleEl.textContent =
+    const label =
       bestEndlessStage >= 6
-        ? `∞ Lv ${endlessStage} · Best ${bestEndlessStage}`
-        : `∞ Lv ${endlessStage} · ${gameState.level.name}`;
+        ? `Lv ${endlessStage} · Best ${bestEndlessStage}`
+        : `Lv ${endlessStage} · ${gameState.level.name}`;
+    levelTitleEl.innerHTML = `${INFINITY_ICON_SVG} `;
+    levelTitleEl.append(document.createTextNode(label));
   } else if (mode === 'custom') {
     levelTitleEl.textContent = `Custom · ${gameState.level.name}`;
   } else {

@@ -135,9 +135,26 @@ body,
 }
 
 .level-pill.endless {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   color: #6d28d9;
-  font-size: 14px;
-  padding: 0 10px;
+  padding: 0 9px;
+}
+
+.icon-infinity {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  display: block;
+}
+
+.icon-lock {
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+  display: block;
 }
 
 .level-pill.endless:hover:not(.active):not(.locked) {
@@ -177,11 +194,19 @@ body,
 }
 
 .box-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   color: var(--text-muted);
-  max-width: 190px;
+  max-width: 195px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.box-label .icon-infinity {
+  width: 14px;
+  height: 14px;
 }
 
 .box-count {
@@ -543,7 +568,11 @@ body,
   }
 
   .level-pill.endless {
-    padding: 0 8px;
-    font-size: 12px;
+    padding: 0 7px;
+  }
+
+  .icon-infinity {
+    width: 16px;
+    height: 16px;
   }
 }

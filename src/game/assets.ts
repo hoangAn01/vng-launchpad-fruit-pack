@@ -246,6 +246,11 @@ export function drawFruitVectorIcon(
   ctx.restore();
 }
 
+const FRUIT_TARGET_MAX_DIM: Partial<Record<FruitType, number>> = {
+  grapes: 0.78,
+  pineapple: 0.92,
+};
+
 export class AssetManager {
   private loader = new GLTFLoader();
   private fruitPrototypes = new Map<FruitType, THREE.Group>();
@@ -263,7 +268,8 @@ export class AssetManager {
     const fruitTasks = FRUIT_TYPES.map(async (fruit) => {
       try {
         const gltf = await this.loader.loadAsync(`${base}models/${fruit}.glb`);
-        this.fruitPrototypes.set(fruit, this.normalizeGroup(gltf.scene, 0.58));
+        const targetDim = FRUIT_TARGET_MAX_DIM[fruit] ?? 0.58;
+        this.fruitPrototypes.set(fruit, this.normalizeGroup(gltf.scene, targetDim));
       } catch (err) {
         console.warn(`GLB load fallback for ${fruit}:`, err);
         this.fruitPrototypes.set(fruit, this.createProceduralFruit(fruit));
