@@ -9,6 +9,7 @@ export interface EndlessConfig {
   spreadBias: number;
   candidates: number;
   hiddenCount: number;
+  extraChuteBoxes: number;
 }
 
 export interface GeneratedLevelResult {
@@ -23,9 +24,18 @@ export interface GeneratedLevelResult {
 
 export function getEndlessConfig(stage: number): EndlessConfig {
   const s = Math.max(6, Math.floor(stage));
-  const hiddenCount = s <= 7 ? 0 : s <= 10 ? 2 : s <= 13 ? 3 : 4;
+  const hiddenCount = s <= 7 ? 0 : s <= 10 ? 2 : s <= 12 ? 3 : s === 13 ? 4 : s <= 16 ? 5 : 6;
+  const extraChuteBoxes = s <= 13 ? 0 : s <= 16 ? 1 : 2;
   if (s === 6) {
-    return { stage: s, fruitCount: 5, targetWinRate: 20, spreadBias: 0.62, candidates: 5, hiddenCount };
+    return {
+      stage: s,
+      fruitCount: 5,
+      targetWinRate: 20,
+      spreadBias: 0.62,
+      candidates: 5,
+      hiddenCount,
+      extraChuteBoxes,
+    };
   }
   if (s <= 9) {
     return {
@@ -35,6 +45,7 @@ export function getEndlessConfig(stage: number): EndlessConfig {
       spreadBias: 0.72,
       candidates: 5,
       hiddenCount,
+      extraChuteBoxes,
     };
   }
   if (s <= 12) {
@@ -45,15 +56,17 @@ export function getEndlessConfig(stage: number): EndlessConfig {
       spreadBias: 0.8,
       candidates: 5,
       hiddenCount,
+      extraChuteBoxes,
     };
   }
   return {
     stage: s,
-    fruitCount: 7,
+    fruitCount: s >= 15 ? 8 : 7,
     targetWinRate: Math.max(4, 8 - Math.floor((s - 13) / 3)),
     spreadBias: 0.88,
     candidates: 5,
     hiddenCount,
+    extraChuteBoxes,
   };
 }
 
@@ -141,11 +154,15 @@ function buildCandidate(
   const rng = mulberry32(seed);
 
   const boardCount = crateSlots.length;
+  const chuteCount = chutes.length;
+  const extraCrates = chuteCount > 0 ? cfg.extraChuteBoxes * 3 : 0;
   const chuteIds: number[][] = [];
   let totalCrates = boardCount;
-  for (const ch of chutes) {
+  for (let ci = 0; ci < chuteCount; ci++) {
+    const bonus = Math.floor(extraCrates / chuteCount) + (ci < extraCrates % chuteCount ? 1 : 0);
+    const qLen = chutes[ci].queueLen + bonus;
     const ids: number[] = [];
-    for (let i = 0; i < ch.queueLen; i++) {
+    for (let i = 0; i < qLen; i++) {
       ids.push(totalCrates++);
     }
     chuteIds.push(ids);

@@ -241,6 +241,38 @@ export function drawFruitVectorIcon(
       ctx.stroke();
       break;
     }
+
+    case 'apple': {
+      // Bright lime-green apple body with subtle top/bottom dimple
+      ctx.fillStyle = '#82c91e';
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.36);
+      ctx.bezierCurveTo(r * 0.45, -r * 0.62, r * 0.78, -r * 0.22, r * 0.64, r * 0.3);
+      ctx.bezierCurveTo(r * 0.52, r * 0.72, r * 0.18, r * 0.78, 0, r * 0.62);
+      ctx.bezierCurveTo(-r * 0.18, r * 0.78, -r * 0.52, r * 0.72, -r * 0.64, r * 0.3);
+      ctx.bezierCurveTo(-r * 0.78, -r * 0.22, -r * 0.45, -r * 0.62, 0, -r * 0.36);
+      ctx.closePath();
+      ctx.fill();
+      // Highlight
+      ctx.fillStyle = 'rgba(255,255,255,0.28)';
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.28, -r * 0.04, r * 0.12, r * 0.24, -0.35, 0, Math.PI * 2);
+      ctx.fill();
+      // Brown stem
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = Math.max(2, r * 0.1);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.38);
+      ctx.lineTo(0, -r * 0.76);
+      ctx.stroke();
+      // Dark-green leaf
+      ctx.fillStyle = '#2f9e44';
+      ctx.beginPath();
+      ctx.ellipse(r * 0.32, -r * 0.6, r * 0.26, r * 0.13, -0.35, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
   }
 
   ctx.restore();
@@ -249,6 +281,7 @@ export function drawFruitVectorIcon(
 const FRUIT_TARGET_MAX_DIM: Partial<Record<FruitType, number>> = {
   grapes: 0.78,
   pineapple: 0.92,
+  apple: 0.74,
 };
 
 export class AssetManager {
@@ -269,6 +302,9 @@ export class AssetManager {
     const fruitTasks = FRUIT_TYPES.map(async (fruit) => {
       try {
         const gltf = await this.loader.loadAsync(`${base}models/${fruit}.glb`);
+        if (fruit === 'apple') {
+          this.recolorAppleToLime(gltf.scene);
+        }
         const targetDim = FRUIT_TARGET_MAX_DIM[fruit] ?? 0.58;
         this.fruitPrototypes.set(fruit, this.normalizeGroup(gltf.scene, targetDim));
       } catch (err) {
@@ -289,6 +325,36 @@ export class AssetManager {
 
     await Promise.allSettled([...fruitTasks, crateTask]);
     this.loaded = true;
+  }
+
+  private recolorAppleToLime(root: THREE.Object3D): void {
+    const lime = new THREE.Color('#8ce01d');
+    root.traverse((child) => {
+      if (!(child as THREE.Mesh).isMesh) return;
+      const mesh = child as THREE.Mesh;
+      const colorAttr = mesh.geometry.getAttribute('color');
+      if (!colorAttr) return;
+      let maxRed = 0;
+      for (let i = 0; i < colorAttr.count; i++) {
+        const r = colorAttr.getX(i);
+        const g = colorAttr.getY(i);
+        const b = colorAttr.getZ(i);
+        if (r > 0.25 && r > g * 2.0 && r > b * 2.0 && r > maxRed) {
+          maxRed = r;
+        }
+      }
+      if (maxRed <= 0) return;
+      for (let i = 0; i < colorAttr.count; i++) {
+        const r = colorAttr.getX(i);
+        const g = colorAttr.getY(i);
+        const b = colorAttr.getZ(i);
+        if (r > 0.25 && r > g * 2.0 && r > b * 2.0) {
+          const shade = THREE.MathUtils.clamp(r / maxRed, 0.72, 1.08);
+          colorAttr.setXYZ(i, lime.r * shade, lime.g * shade, lime.b * shade);
+        }
+      }
+      colorAttr.needsUpdate = true;
+    });
   }
 
   private normalizeGroup(root: THREE.Object3D, targetMaxDim: number): THREE.Group {

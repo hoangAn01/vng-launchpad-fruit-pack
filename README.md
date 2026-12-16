@@ -21,7 +21,7 @@ Mình chọn **Car Match – Traffic Puzzle** (Grand Games), giữ **100% cơ ch
   - Core loop đầy đủ theo chuẩn *Car Match*: thuật toán BFS đa nguồn (multi-source BFS) xác định các sọt thoáng lối ra mép, khay chờ 7 ô tự gom nhóm cùng loại, tách biệt logic đồng bộ khỏi animation (bấm nhanh liên tiếp không lỗi race condition / double-tap), xử lý thắng/thua/deadlock, vật cản cố định và máng cấp hàng (`chutes`).
   - Hiệu ứng 3D rõ ràng: phân biệt sọt lấy được (sáng, nổi viền màu, hơi nhô lên) vs sọt bị vây kín (mờ nhẹ, vẫn rõ màu quả để tính trước), hover preview đường trượt BFS, trượt 2 nhịp (trượt dọc lối trống ra viền → bay vào khay), đóng thùng carton gập 4 nắp có nhãn riêng từng quả + huy hiệu `PACKED!`, rung khi bấm nhầm, âm thanh Web Audio có nút tắt tiếng.
   - 5 màn chơi campaign tách dữ liệu hoàn toàn ra JSON (`public/levels/level-01.json` → `level-05.json`, không cần field `dir` cho từng sọt) và danh sách `index.json`.
-  - **Chế độ Endless (`Lv 6..∞`, mở khóa sau khi thắng Màn 5):** sinh màn tự động theo thuật toán Constructive Forward-Peeling kết hợp bất biến Pigeonhole (đảm bảo **100% giải được**, giới hạn tối đa `6×7` / 30 sọt, mở khóa thêm Đào ở Lv 7, **thùng bí ẩn `?` từ Lv 8+** — tự vỡ lộ quả khi sọt kề cạnh rời đi — và Dứa ở Lv 10, chấm lọc 5 ứng viên bằng Monte Carlo và lưu kỷ lục vào `localStorage`). Có nút `Unlock Endless (Dev)` trong drawer `Solver / JSON` để mentor kiểm tra nhanh ngay mà không cần cày qua Màn 5.
+  - **Chế độ Endless (`Lv 6..∞`, mở khóa sau khi thắng Màn 5):** sinh màn tự động theo thuật toán Constructive Forward-Peeling kết hợp bất biến Pigeonhole (đảm bảo **100% giải được**, giữ nguyên trần kích thước bảng tối đa `6×7` để gọn trên mobile, tăng dần `chute` queue từ `3 → 4–5` (`[5,4]` / `[6,6]` ở map 2 máng để tổng sọt luôn chia hết cho 3, tối đa 36 sọt ở Lv 17+), tăng thùng bí ẩn `?` từ 2 (Lv 8+) lên `5–6` (Lv 14+), mở khóa Đào ở Lv 7, Dứa ở Lv 10 và **Táo xanh (Green Apple)** làm quả thứ 8 ở Lv 15+, chấm lọc 5 ứng viên bằng Monte Carlo và lưu kỷ lục vào `localStorage`). Có nút `Unlock Endless (Dev)` trong drawer `Solver / JSON` để mentor kiểm tra nhanh ngay mà không cần cày qua Màn 5.
   - **2 booster cốt lõi (`Undo` & `Magnet`) + nút icon gọn nhẹ:** `Undo` (3 lượt/màn, phím `Z`) hoàn tác sọt vừa lấy cùng trạng thái chute/thùng `?` trước khi match-3; `Magnet` (1 lượt ở campaign, 2 lượt ở Endless, phím `M`) hút đủ 1 bộ 3 (ưu tiên quả đang có trong khay và sọt bị kẹt) để đóng thùng ngay. Các nút hỗ trợ, booster và nút chơi lại dùng hoàn toàn bằng SVG icon trực quan.
   - Công cụ **Solver & Level Inspector** (cả CLI `npm run solve` và drawer ngay trên web): kiểm tra hợp lệ dữ liệu, giải bằng DFS + memoization `BigInt` (`removedMask`) + branch-and-bound tìm `Min Peak Tray`, mô phỏng 1.000 lượt random lấy `Random Win Rate`, gợi ý nước đi an toàn ở bất kỳ thời điểm nào, và ô sửa/test JSON trực tiếp. *(Lưu ý: trên màn có thùng `?`, solver biết trước quả bên trong để chứng minh màn giải được trong khi người chơi mở dần theo từng ô kề cạnh.)*
 - **Chưa làm được:**
@@ -61,7 +61,7 @@ npm run build    # Kiểm tra TypeScript + build bản production vào dist/
 ```
 
 **Thêm màn thứ 6 chỉ với 2 bước dữ liệu:**
-1. Tạo file `public/levels/level-06.json` theo cùng cấu trúc JSON (mỗi sọt chỉ cần `{ "row", "col", "fruit" }` — hỗ trợ 7 loại quả: `strawberry`, `banana`, `grapes`, `avocado`, `orange`, `peach`, `pineapple`).
+1. Tạo file `public/levels/level-06.json` theo cùng cấu trúc JSON (mỗi sọt chỉ cần `{ "row", "col", "fruit" }` — hỗ trợ 8 loại quả: `strawberry`, `banana`, `grapes`, `avocado`, `orange`, `peach`, `pineapple`, `apple`).
 2. Thêm `"level-06.json"` vào mảng trong `public/levels/index.json` — ứng dụng tự động nạp thêm nút màn 6 mà không sửa một dòng code nào.
 
 ---
@@ -77,3 +77,4 @@ Toàn bộ model 3D low-poly miễn phí được tải về local tại `public
 - [Peach](https://polyfork.dev/asset/peach-100232) by Polyfork, CC BY 4.0
 - [Pineapple](https://polyfork.dev/asset/pineapple-bb287a) by Polyfork, CC BY 4.0
 - [Wooden Crate](https://polyfork.dev/asset/wooden-crate-e46521) by Polyfork, CC BY 4.0
+- [Apple](https://polyfork.dev/asset/apple-b15012) by Polyfork, CC BY 4.0 (recolored to green at runtime)

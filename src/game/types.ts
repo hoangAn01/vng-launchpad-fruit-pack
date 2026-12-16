@@ -5,7 +5,8 @@ export type FruitType =
   | 'avocado'
   | 'orange'
   | 'peach'
-  | 'pineapple';
+  | 'pineapple'
+  | 'apple';
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
 
@@ -17,6 +18,7 @@ export const FRUIT_TYPES: readonly FruitType[] = [
   'orange',
   'peach',
   'pineapple',
+  'apple',
 ] as const;
 
 export const DIRECTIONS: readonly Direction[] = ['up', 'down', 'left', 'right'] as const;
@@ -93,6 +95,14 @@ export const FRUIT_META: Record<FruitType, FruitMeta> = {
     accentHex: '#d99016',
     padHex: '#fce8be',
     darkHex: '#6f4600',
+  },
+  apple: {
+    type: 'apple',
+    label: 'Green Apple',
+    shortLabel: 'APPLE',
+    accentHex: '#74b816',
+    padHex: '#e9fac8',
+    darkHex: '#2b4c09',
   },
 };
 

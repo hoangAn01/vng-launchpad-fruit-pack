@@ -431,15 +431,38 @@ runTest('Endless generator produces 50 valid, deterministic, replayable levels (
     assert.equal(res.guaranteedSolution.length, val.totalCrates, `Stage ${stage} solution length mismatch`);
 
     if (stage === 6) assert.equal(res.fruitCount, 5);
-    if (stage === 7) assert.equal(res.fruitCount, 6);
-    if (stage === 10) assert.equal(res.fruitCount, 7);
-    if (stage >= 13) assert.equal(res.fruitCount, 7);
+    if (stage >= 7 && stage <= 9) assert.equal(res.fruitCount, 6);
+    if (stage >= 10 && stage <= 14) assert.equal(res.fruitCount, 7);
+    if (stage >= 15) assert.equal(res.fruitCount, 8);
 
     const hiddenCount = res.level.crates.filter((c) => c.hidden).length;
     if (stage <= 7) {
       assert.equal(hiddenCount, 0, `Stage ${stage} should have 0 hidden crates`);
+    } else if (stage <= 10) {
+      assert.equal(hiddenCount, 2, `Stage ${stage} should have 2 hidden crates`);
+    } else if (stage <= 12) {
+      assert.equal(hiddenCount, 3, `Stage ${stage} should have 3 hidden crates`);
+    } else if (stage === 13) {
+      assert.equal(hiddenCount, 4, `Stage ${stage} should have 4 hidden crates`);
+    } else if (stage <= 16) {
+      assert.equal(hiddenCount, 5, `Stage ${stage} should have 5 hidden crates`);
     } else {
-      assert.ok(hiddenCount >= 2, `Stage ${stage} should have >= 2 hidden crates (got ${hiddenCount})`);
+      assert.equal(hiddenCount, 6, `Stage ${stage} should have 6 hidden crates`);
+    }
+
+    const qLens = (res.level.chutes ?? []).map((c) => c.queue.length);
+    const minQ = Math.min(...qLens);
+    const maxQ = Math.max(...qLens);
+    if (stage <= 13) {
+      assert.equal(minQ, 3, `Stage ${stage} chute min length expected 3`);
+      assert.equal(maxQ, 3, `Stage ${stage} chute max length expected 3`);
+      assert.ok(val.totalCrates <= 30, `Stage ${stage} exceeded 30 crates`);
+    } else if (stage <= 16) {
+      assert.ok(minQ >= 4 && maxQ <= 5, `Stage ${stage} chute lengths ${qLens.join(',')} expected 4-5`);
+      assert.ok(val.totalCrates <= 33, `Stage ${stage} exceeded 33 crates`);
+    } else {
+      assert.ok(minQ >= 5 && maxQ <= 6, `Stage ${stage} chute lengths ${qLens.join(',')} expected 5-6`);
+      assert.ok(val.totalCrates <= 36, `Stage ${stage} exceeded 36 crates`);
     }
 
     const state = createGameState(res.level);
