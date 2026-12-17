@@ -1,10 +1,9 @@
 # Fruit Pack Match — 3D Puzzle Prototype (Car Match Core)
 
+- **Bài nộp:** `LA-317047_Builder_HoangNguyenThaiAn` (Hoàng Nguyễn Thái An — `LA-317047`)
 - **Bản chơi thử trực tiếp (GitHub Pages):** https://hoangan01.github.io/vng-launchpad-fruit-pack/
 - **Mã nguồn:** https://github.com/hoangAn01/vng-launchpad-fruit-pack
 - **Tech stack:** TypeScript + Vite + Three.js (3D low-poly `.glb` + CanvasTextures) + Headless Logic / DFS & Monte Carlo Solver.
-
-> **Lưu ý nộp bài VNG Launchpad:** Nếu cần đổi tên repo theo đúng định dạng `Mã_Builder_HọTên` (ví dụ `LA-999999_Builder_NguyenVanA`), cấu hình `base: './'` trong `vite.config.ts` đảm bảo bản build GitHub Pages vẫn hoạt động bình thường sau khi đổi tên repo.
 
 ---
 
@@ -71,7 +70,7 @@ Màn 5 khó hơn hẳn màn 1 ở **độ sâu suy luận & chi phí sai lầm**
 ```bash
 npm install
 npm run dev      # Chạy bản chơi thử tại localhost
-npm test         # Chạy unit tests cho luật chơi, raycast, khay 7 ô, chute & solver
+npm test         # Chạy unit tests cho luật chơi, BFS, khay 7 ô, chute & solver
 npm run solve    # Chạy solver đo độ khó toàn bộ các màn trong public/levels/
 npm run build    # Kiểm tra TypeScript + build bản production vào dist/
 ```
