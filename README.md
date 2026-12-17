@@ -8,6 +8,22 @@
 
 ---
 
+## Gameplay Preview
+
+<p align="center">
+  <img src="docs/demo-pack.gif" alt="Demo chọn 3 quả dâu tây cùng loại và đóng gói vào thùng carton" width="680" />
+  <br />
+  <em>Core loop (Màn 1): chạm 3 sọt dâu tây thoáng lối → bay vào khay 7 ô → đóng thùng carton dán nhãn (<code>PACKED!</code>).</em>
+</p>
+
+<p align="center">
+  <img src="docs/endless-warehouse.png" alt="Màn Endless Grand Warehouse 6x7 với 8 loại quả, thùng bí ẩn và máng cấp hàng" width="680" />
+  <br />
+  <em>Chế độ Endless (<code>Grand Warehouse</code> 6×7): 8 loại quả (gồm Táo xanh mở ở Lv 15+), máng cấp hàng <code>x5</code>, thùng bí ẩn <code>?</code> và 2 booster <code>Undo</code> / <code>Magnet</code>.</em>
+</p>
+
+---
+
 ## Trả lời 4 câu hỏi bắt buộc
 
 ### 1. Bạn chọn game nào, và vì sao?
