@@ -280,7 +280,7 @@ export function drawFruitVectorIcon(
 
 const FRUIT_TARGET_MAX_DIM: Partial<Record<FruitType, number>> = {
   grapes: 0.78,
-  pineapple: 0.92,
+  pineapple: 1.058,
   apple: 0.74,
 };
 
